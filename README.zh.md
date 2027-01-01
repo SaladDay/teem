@@ -56,7 +56,7 @@ teem web                    # 另开一个终端：谁在做什么，谁在等�
 
 ## 安装
 
-需要 Linux 和 Python 3.11 以上。macOS 按设计可以用，但还没有人试过。Windows 只能在 WSL 里用。
+需要 Linux 或 macOS，Python 3.11 以上。Windows 只能在 WSL 里用。macOS 上测试能通过，但还没有人真正用过。在 macOS 上认不出 `bash`、`sleep` 这类系统自带的程序是谁启动的，智能体留在后台的这类程序，在它离开后会继续运行。
 
 ```bash
 pip install git+https://github.com/SaladDay/teem

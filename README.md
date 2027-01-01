@@ -59,7 +59,7 @@ Or let your coding agent write the program and run it: give it [this skill](skil
 
 ## Install
 
-Linux and Python 3.11 or newer. macOS is meant to work, but nobody has tried it yet; Windows only through WSL.
+Linux or macOS, and Python 3.11 or newer; Windows only through WSL. On macOS the tests pass, but nobody has worked with it yet. There, system programs such as `bash` and `sleep` do not show whose they are: those that an agent leaves in the background go on after it has left.
 
 ```bash
 pip install git+https://github.com/SaladDay/teem

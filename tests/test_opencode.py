@@ -144,6 +144,11 @@ def shell(command, **more):
     return "CALL shell " + json.dumps({"command": command, "description": "x", **more})
 
 
+def far(seconds):
+    "A command that leaves a program behind, out of reach of its shell. In Python: macOS has no setsid, and hides the environment of its own programs."
+    return f"""{sys.executable} -c 'import os, time; os.setsid(); time.sleep({seconds})' >/dev/null 2>&1 &"""
+
+
 async def test_a_turn_in_order_and_an_id_said_twice(lab):
     seat = await lab.enter()
     assert seat.session
@@ -414,8 +419,8 @@ async def test_skills_only_for_whom_they_are_given(lab, tmp_path):
 async def test_background_commands_and_leaving(lab):
     seat = await lab.enter()
     other = await lab.enter("worker-10")
-    await lab.ask(seat, shell("sleep 300", background=True) + "\n" + shell("setsid sleep 301 >/dev/null 2>&1 & echo ok"))
-    await lab.ask(other, shell("setsid sleep 302 >/dev/null 2>&1 & echo ok"))
+    await lab.ask(seat, shell("sleep 300", background=True) + "\n" + shell(far(301) + " echo ok"))
+    await lab.ask(other, shell(far(302) + " echo ok"))
     assert await lab.oc.background(seat) and not await lab.oc.background(other)
     assert marked(f"{lab.mark}/worker-1")
     turns = len(lab.model.turns)
@@ -488,7 +493,7 @@ async def test_an_earlier_life_is_ended(tmp_path, monkeypatch):
                     await oc.open(Path({str(tmp_path / "run/home/opencode")!r}), {lab.mark!r}, lambda h: None)
                     seat = Seat("worker-1", Path({str(folder)!r}), "", ["*"], [], {{}}, "teem", url + "/add")
                     await oc.enter(seat)
-                    await oc.say(seat, "msg_first", {shell("setsid sleep 303 >/dev/null 2>&1 & sleep 304")!r})
+                    await oc.say(seat, "msg_first", {shell(far(303) + " sleep 304")!r})
                     await asyncio.sleep(2)
                     print(seat.session, flush=True)
                     os._exit(9)
@@ -498,7 +503,7 @@ async def test_an_earlier_life_is_ended(tmp_path, monkeypatch):
         session = (await p.communicate())[0].decode().strip()
         await asyncio.sleep(1)
         old = marked(lab.mark)
-        assert session and [psutil.Process(p).cmdline() for p in old] == [["sleep", "303"]]
+        assert session and ["303" in psutil.Process(p).cmdline()[-1] for p in old] == [True]
         async with lab.opened():
             assert not set(old) & set(marked(lab.mark))
             seat = await lab.enter(session=session)

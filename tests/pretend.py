@@ -457,6 +457,8 @@ def seen(folder) -> dict[str, list[Turn]]:
 
 def settled(folder):
     "Nothing is left hanging: everybody idle, nothing unsaid, whoever joined has left."
-    assert [(a.name, a.state) for a in look(folder).agents if a.state not in ("done", "gaveup", "paused", "dropped")] == []
-    assert rows(folder, "select agent, text from messages where state != 'sent' and kind != 'tell'") == []  # what is told too late waits for the next task
+    agents = look(folder).agents  # without those that the flow no longer asks for: the program may have been cut while it spoke to them
+    assert [(a.name, a.state) for a in agents if a.state not in ("done", "gaveup", "paused", "dropped")] == []
+    unsaid = rows(folder, "select agent, text from messages where state != 'sent' and kind != 'tell'")
+    assert [m for m in unsaid if m["agent"] in {a.name for a in agents}] == []  # what is told too late waits for the next task
     assert [c for c in rows(folder, "select id, joined from calls") if json.loads(c["joined"])] == []
