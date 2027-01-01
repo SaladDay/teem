@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:  # release.yml asks for all of this before it publishes
+  schedule:
+    - cron: "17 5 * * *"  # a new OpenCode comes out every two days or so
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ty check
+
+  # The engine with a pretend harness: no OpenCode, no model.
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12", "3.13", "3.14"]
+        resolution: [highest]
+        include:
+          - {os: ubuntu-latest, python: "3.11", resolution: lowest-direct}  # what pyproject.toml promises
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --python ${{ matrix.python }} --resolution ${{ matrix.resolution }}
+      - run: uv run --no-sync pytest -n auto
+
+  # The real OpenCode with a pretend model. Every day the newest one, otherwise the oldest that we support.
+  opencode:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: npm install --global --allow-scripts=@opencode/cli @opencode/cli@${{ github.event_name == 'schedule' && 'latest' || '2.7.0' }}
+      - run: opencode --version  # without it the tests below would be skipped and the job green
+      - run: uv sync --locked
+      - run: uv run --no-sync pytest -n auto tests/test_opencode.py tests/test_whole.py
+
+  # What people get from PyPI: the wheel alone runs the README and the examples.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv build --no-sources
+      - run: rm -r teem
+      - run: >-
+          uv run --isolated --no-project --with dist/*.whl --with pytest --with pytest-asyncio
+          pytest tests/test_examples.py tests/test_look.py tests/test_tasks.py tests/test_repo.py

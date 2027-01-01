@@ -1,0 +1,33 @@
+name: Something does not work
+description: A run that went wrong, an error, something the README promises and teem does not do
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: In your own words. A few lines are enough. English or Chinese.
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: The smallest program that shows it
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What was printed
+      description: >-
+        The error, and what `teem` prints for this run. Do not attach the folder of the run: it holds your keys and all conversations.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: "`pip show teem`, `opencode --version`, `python --version`, and your system"
+      placeholder: teem 0.1.0, opencode 2.7.0, Python 3.13.1, Ubuntu 24.04
+    validations:
+      required: true

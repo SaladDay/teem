@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>teem</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%236d736f'%3E
+  %3Cpath d='M4 12 8 4l4 8'/%3E%3Cpath d='M8 4h0M4 12h0M12 12h0' stroke='%234c97f7' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --ground: #1b1d1c; --line: #ffffff14; --edge: #6d736f; --quiet: #979d99; --text: #d3d6d3; --bright: #f4f6f4;
+  --blue: #4c97f7; --amber: #eda63a; --green: #3fbf7f; --red: #e07a6f; --code: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+  font: 13px/1.45 -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body {
+  display: flex; flex-direction: column; overflow: hidden; color: var(--text); background: linear-gradient(170deg, #1e2524, #1b1d1c 45%, #161716) fixed;
+}
+button, input { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: inherit; }
+button { cursor: pointer; }
+button > * { pointer-events: none; }  /* a click finds the button it began on, also when news change what is in it */
+ul { padding: 0; list-style: none; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+[hidden] { display: none !important; }
+#now, #map, #story { overflow: auto; scrollbar-width: thin; scrollbar-color: #ffffff26 transparent; }
+.quiet, .says, .kind, .age, .next, .more, .whole, .x, dt, time, .what { color: var(--quiet); }
+.more:hover, .whole:hover, .x:hover { color: var(--bright); }
+.name { font-size: 14px; font-weight: 500; color: var(--bright); }
+.label { font-size: 12px; font-weight: 400; color: var(--quiet); overflow-wrap: anywhere; }
+.name, .title, .says, .said { unicode-bidi: plaintext; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 2); overflow: hidden; overflow-wrap: anywhere; }
+.long { max-height: var(--tall, 15em); overflow: hidden; mask: linear-gradient(#000 80%, transparent); }
+
+/* signs: colour only repeats what the shape says */
+symbol { stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; } symbol .on { stroke: var(--ground); stroke-width: 1.7; }
+.sign { width: 14px; height: 14px; flex: none; display: block; fill: none; color: var(--quiet); }
+.sign.done, .sign.dropped { color: #747a76; } .sign.gaveup { color: var(--red); }
+.sign.working { color: var(--blue); } .sign.you, .sign.trouble, .sign.old { color: var(--amber); }
+.sign.working:not(.old) { animation: turn 1.8s steps(18) infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+.still .sign { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .sign { animation: none !important; } }
+
+#head { display: flex; align-items: center; gap: 10px 22px; padding: 11px 16px 11px 18px; border-bottom: 1px solid var(--line); }
+#asked { display: flex; align-items: center; gap: 9px; min-width: 0; }
+#state, #facts { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--quiet); }
+#facts { margin-left: auto; }
+#find { width: 160px; padding: 4px 10px; border-radius: 8px; background: #ffffff0d; }
+#find::placeholder { color: var(--quiet); }
+#views { display: none; background: #ffffff0d; border-radius: 9px; padding: 2px; }
+#views button { padding: 3px 13px; border-radius: 7px; color: var(--quiet); }
+#views [aria-pressed=true] { background: #ffffff1a; color: var(--bright); }
+#lost { padding: 7px 18px; color: var(--amber); border-bottom: 1px solid var(--line); }
+
+/* the column */
+main { flex: 1; display: flex; min-height: 0; position: relative; }
+#now { width: clamp(290px, 26vw, 380px); flex: none; padding: 4px 0 28px; border-right: 1px solid var(--line); }
+.group { display: flex; justify-content: space-between; padding: 16px 16px 5px 18px; } .group.you { color: var(--amber); }
+.row { position: relative; padding: 6px 16px 7px 18px; } .row:hover { background: #ffffff08; } .row.on { background: #ffffff10; }
+.pick { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 1px 9px; width: 100%; }
+.pick::after { content: ""; position: absolute; inset: 0; border-radius: 6px; }  /* the whole row */
+.pick:focus-visible { outline: 0; } .pick:focus-visible::after { outline: 2px solid var(--blue); outline-offset: -2px; }
+.pick .sign, .one .ring { margin-top: 2px; }
+.pick .says { grid-column: 2 / -1; white-space: pre-line; }
+.age { font-variant-numeric: tabular-nums; } .age.old { color: var(--amber); }
+.row.you .title { color: var(--bright); } .row.you .says { color: var(--text); --lines: 8; }
+.row .act { position: relative; z-index: 1; margin: 7px 0 3px 23px; }
+.more { display: block; margin: 1px 16px 0 41px; }
+.over { display: grid; gap: 7px; justify-items: start; padding: 14px 16px 12px 18px; border-bottom: 1px solid var(--line); --tall: 300px; }
+.over.failed .body { color: var(--red); }
+
+.act { display: inline-block; border: 1px solid #ffffff24; border-radius: 8px; padding: 3px 11px; white-space: nowrap; }
+.act { text-decoration: none; color: var(--text); } .act:hover { border-color: var(--quiet); }
+.act.main { background: #f0f2f0; border-color: #f0f2f0; color: #151716; }
+.act.code, .does .body, .tool .body, code, pre { font: var(--code); }
+.file, .whole { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 3px; } .file { color: var(--bright); }
+.said { white-space: pre-wrap; overflow-wrap: anywhere; }
+.said b { font-weight: 500; color: var(--bright); } .said .gap { height: .7em; } .said .item { padding-left: .85em; text-indent: -.85em; }
+code, pre { background: #ffffff0f; border-radius: 4px; padding: 1px 4px; } pre { padding: 7px 10px; margin: 4px 0; white-space: pre-wrap; }
+.data { display: grid; gap: 5px; }
+dl.data { grid-template-columns: fit-content(110px) minmax(0, 1fr); gap: 6px 12px; overflow-wrap: anywhere; }
+.over dl.data { grid-template-columns: minmax(0, 1fr); gap: 2px; } .over dd { margin-bottom: 8px; }
+ul.data li { padding-left: 13px; position: relative; } ul.data li::before { content: "–"; position: absolute; left: 0; color: var(--quiet); }
+
+/* the map */
+#map { flex: 1; min-width: 0; position: relative; }
+#world { position: relative; }
+#wires { position: absolute; inset: 0; pointer-events: none; }
+.wire { fill: none; stroke: var(--edge); stroke-width: 1.25; } .wire.sent { stroke-dasharray: 2 4; }
+.wire.lit { stroke: var(--blue); stroke-width: 2; }
+.one { position: absolute; display: flex; gap: 9px; align-items: flex-start; } .one div { min-width: 0; }
+.slim { --lines: 3; } .one, .field button { scroll-margin: 40px; }
+.one .title { color: var(--quiet); } .one.live .title, .one.lit .title { color: var(--text); } .one.on .title, .one:hover .title { color: var(--bright); }
+.one .says { font-size: 12px; } .one.you .says, .one.old .says { color: var(--amber); }
+.ring { display: block; border-radius: 50%; } .on .ring { outline: 2px solid var(--green); outline-offset: 3px; }
+.field { position: absolute; border: 1px solid #ffffff17; border-radius: 12px; }
+.field h3 { position: absolute; left: 9px; top: 9px; padding: 0 5px; font-size: 13px; font-weight: 400; white-space: nowrap; }
+.field button { position: absolute; display: grid; place-items: center; } .field button:hover { background: #ffffff1c; border-radius: 50%; }
+.close .sign { width: 12px; height: 12px; }
+.dimmed #wires :not(.lit), .dimmed .one:not(.lit), .dimmed .field button:not(.lit) { opacity: .38; }
+.dimmed h3 { background: var(--ground); }
+#legend { position: absolute; display: flex; gap: 20px; } #legend span { display: flex; align-items: center; gap: 8px; }
+#none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--quiet); }
+
+#card {
+  position: absolute; z-index: 2; width: 440px; padding: 12px 14px;
+  background: #1a1c1b; border: 1px solid #ffffff1f; border-radius: 12px; box-shadow: 0 14px 38px #000a;
+}
+#card:has(.code) { width: 490px; }
+.top { display: flex; align-items: center; gap: 8px; } .top > .sign + span { flex: none; }
+.acts { margin-left: auto; display: flex; gap: 6px; align-items: center; min-width: 0; }
+.x { font-size: 18px; line-height: 1; padding: 3px 5px; }
+#card .name { margin-top: 10px; --lines: 3; }
+#card .says { margin-top: 5px; white-space: pre-line; --lines: 6; } #card.you .says { color: var(--amber); }
+#card .found { margin-top: 7px; } #card .label { margin-top: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; align-items: center; }
+.chips button { display: flex; align-items: center; gap: 6px; max-width: 202px; background: #ffffff0e; border-radius: 7px; padding: 3px 8px; }
+.chips button:hover { background: #ffffff1f; } .chips i { color: var(--blue); font-style: normal; }
+
+#side { flex: none; width: min(560px, 45vw); display: flex; flex-direction: column; background: #191b1a; border-left: 1px solid var(--line); }
+#side .top { padding: 12px 16px 10px 20px; border-bottom: 1px solid var(--line); } #side .acts { flex: none; max-width: 70%; }
+#story { flex: 1; padding: 4px 20px 26px; }
+.step { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 2px 8px; padding: 8px 0; } .step time { font-variant-numeric: tabular-nums; }
+.what { padding-left: 12px; } .step .body { grid-column: 2; border-left: 2px solid var(--bar, transparent); padding-left: 10px; }
+.told { --bar: var(--blue); } .human { --bar: var(--green); } .asks, .trouble { --bar: var(--amber); } .refused, .failed, .error, .gaveup { --bar: var(--red); }
+.about { display: grid; gap: 7px; padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+
+@media (max-width: 900px) {
+  #head { flex-wrap: wrap; } #asked { flex: 1 0 100%; } #views { display: flex; } #find { flex: 1; width: 0; } #state, #facts { order: 1; margin: 0; }
+  #views button, #find, .act { min-height: 32px; padding: 6px 13px; } .x { padding: 7px 9px; }
+  #now { width: 100%; border: 0; } .see_now #map, .see_map #now { display: none; }
+  #card { left: 8px !important; right: 8px; width: auto !important; bottom: 8px; top: auto !important; }
+  #side { position: absolute; z-index: 3; inset: 0; width: auto; border: 0; }
+  .top { flex-wrap: wrap; } #side .name { flex: 1 0 calc(100% - 30px); }
+}
+</style>
+
+<header id="head">
+  <button id="asked"></button>
+  <div id="state"></div>
+  <div id="facts"></div>
+  <div id="views"><button data-say="see_now" aria-pressed="true"></button><button data-say="see_map" aria-pressed="false"></button></div>
+  <input id="find" type="search">
+</header>
+<div id="lost" role="status" hidden></div>
+<main class="see_now">
+  <nav id="now"></nav>
+  <div id="map">
+    <div id="world">
+      <svg id="wires" width="100%" height="100%" preserveAspectRatio="xMinYMin" aria-hidden="true"></svg>
+      <div id="nodes"></div>
+      <div id="legend" class="label">
+        <span data-say="gave"><svg width="26" height="2"><path class="wire gave" d="M0 1H26"/></svg></span>
+        <span data-say="sent"><svg width="26" height="2"><path class="wire sent" d="M0 1H26"/></svg></span>
+      </div>
+    </div>
+    <div id="none" hidden></div>
+  </div>
+  <section id="card" hidden></section>
+  <aside id="side" hidden><div class="top"></div><div id="story" tabindex="0"></div></aside>
+</main>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="you" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.3" fill="currentColor"/><path class="on" d="M7 3.3v4.4M7 9.5v1.5"/></symbol>
+  <symbol id="trouble" viewBox="0 0 14 14"><path d="M7 1.4 13.2 12.4H.8zM7 5.2v3.6M7 10v1.2"/></symbol>
+  <symbol id="working" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.9" opacity=".3"/><path d="M7 1.1A5.9 5.9 0 0 1 11.2 11.2"/></symbol>
+  <symbol id="waiting" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.2"/><path d="M7 4a3 3 0 0 1 0 6z" fill="currentColor"/></symbol>
+  <symbol id="queued" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.2" stroke-dasharray="1.6 2.3"/></symbol>
+  <symbol id="paused" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.2"/><path d="M5.4 4.7v4.6M8.6 4.7v4.6"/></symbol>
+  <symbol id="gaveup" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.2"/><path d="M4.8 4.8 9.2 9.2M9.2 4.8 4.8 9.2"/></symbol>
+  <symbol id="dropped" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.2"/><path d="M4.3 7h5.4"/></symbol>
+  <symbol id="done" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.3" fill="currentColor"/><path class="on" d="M4 7.3 6.2 9.4 10.1 5"/></symbol>
+  <marker id="tip" viewBox="0 0 8 8" refX="5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+    <path d="M1 1 5.5 4 1 7" fill="none" stroke="#4c97f7" stroke-width="1.8"/>
+  </marker>
+</svg>
+
+<script id="plan">
+// What is on the page, calculated from plain data without touching the page. tests/test_page.py runs this part with node.
+"use strict"
+const some = n => n === 1 ? "" : "s"
+const WORDS = {
+  you: ["Needs you", "需要你"], asking: ["Needs you", "需要你"], held: ["Needs you", "需要你"], trouble: ["Trouble, tries again", "出错，稍后重试"],
+  working: ["Working", "在做"], waiting: ["Waiting", "在等"], queued: ["Queued", "排队"], paused: ["Paused", "停下了"], gaveup: ["Gave up", "放弃了"],
+  dropped: ["Not needed any more", "不再需要"], done: ["Done", "做完了"],
+  running: [x => `running ${x}`, x => `运行了 ${x}`], was: [x => `was running ${x}`, x => `当时运行了 ${x}`],
+  over_done: [x => `done in ${x}`, x => `完成，用时 ${x}`], over_failed: [x => `failed after ${x}`, x => `失败，用时 ${x}`],
+  over_stopped: [x => `stopped after ${x}`, x => `已停止，用时 ${x}`], over_killed: [x => `killed after ${x}`, x => `被中断，用时 ${x}`],
+  agents: [(n, d) => `${n} agent${some(n)}, ${d} done`, (n, d) => `${n} 个智能体，${d} 个做完`], tokens: [x => `${x} tokens`, x => `${x} tokens`],
+  find: ["Search", "搜索"], none_found: ["Nothing found", "没有找到"], see_now: ["Agents", "智能体"], see_map: ["Map", "图"], close: ["Close", "关闭"],
+  lost: [x => `No connection to teem web. This is how things stood at ${x}. If it has ended, start \`teem web\` again and open the address it prints.`,
+    x => `和 teem web 的连接断了。这是 ${x} 时的情况。如果它已经退出，请重新运行 teem web，打开它给出的新地址。`],
+  nobody: ["No agents yet", "还没有智能体"], nobody_was: ["No agent has taken part", "这次运行没有用到智能体"],
+  result: ["Result", "结果"], failed: ["Failed", "失败"], empty: ["The flow has returned nothing.", "流程没有返回内容。"], nothing: ["nothing", "没有"],
+  goes_on: ["Run the same command again and it goes on from here.", "再运行一次同样的命令，就从这里接着做。"],
+  repair: ["Repair it and run the same command again. What is done stays done.", "改好以后再运行一次同样的命令，做完的不会重做。"],
+  whole: ["Show all", "看全部"], input: ["Asked", "要求"], more: [n => `… ${n} more`, n => `… 还有 ${n} 个`], less: ["Show fewer", "收起"],
+  silent: [x => `silent ${x}`, x => `${x} 没动静`], took: [x => `took ${x}`, x => `用时 ${x}`],
+  held_says: ["You have interrupted it. It goes on when you say something.", "你打断了它。跟它说句话，它就继续。"], begins: ["begins", "刚开始"],
+  own: ["waits for its own command", "等它自己的命令跑完"], behind: ["waits for work it has started", "等它派出去的活"],
+  for: [(l, n) => `waits for ${l}${n ? ` and ${n} more` : ""}`, (l, n) => `等 ${l}${n ? ` 等 ${n + 2} 个` : ""}`],
+  field: [(k, d, g, n) => `${k} ${d}/${n}${g ? `, ${g} gave up` : ""}`, (k, d, g, n) => `${k} ${d}/${n}${g ? `，${g} 个放弃` : ""}`],
+  gave: ["gave its result to", "把结果交给"], sent: ["started", "派出"], happened: ["What happened", "过程"], copied: ["Copied", "已复制"],
+  answer: ["Answer", "回答"], talk: ["Talk to it", "跟它说话"], enter: ["Open conversation", "打开对话"],
+  earlier: [n => `Only the last ${n} steps are here.`, n => `这里只有最后 ${n} 步。`],
+  t_told: [x => x ? `told by ${x}` : "told by the run", x => x ? `${x} 告诉它` : "收到"], t_text: ["says", "说"], t_human: ["a human says", "人说"],
+  t_asks: ["asks a human", "问人"], t_waits: ["waits", "等待"], t_refused: [x => `${x} was refused`, x => `${x} 没通过`],
+  t_failed: [x => `${x} failed`, x => `${x} 出错`], t_retry: ["asks its model again", "重新请求模型"], t_trouble: ["trouble", "出错"], t_error: ["error", "出错"],
+  t_done: ["delivered", "交付"], t_gaveup: ["gave up", "放弃"], t_does: [x => x, x => x], t_tool: [x => x, x => x],
+  t_shortened: ["its conversation was shortened", "对话太长，被缩短了"],
+}
+let tongue = 0
+const say = (key, ...x) => { const w = WORDS[key]?.[tongue] ?? key.replace("t_", ""); return typeof w === "function" ? w(...x) : w }
+
+// The groups of the column in their order, and how many are shown before somebody asks for all.
+const GROUPS = {you: 50, trouble: 5, working: 8, waiting: 4, queued: 3, paused: 4, gaveup: 4, dropped: 2, done: 4}
+const SILENT = 300  // seconds without a sign. In seven runs with a real model two of 1,211 pauses were longer
+const sign = a => a.state === "asking" || a.state === "held" ? "you" : a.state
+const silence = (a, now) => a.state === "working" ? now - Math.max(a.last, a.since) : 0
+const short = n => n < 1000 ? `${n}` : n < 999500 ? `${(n / 1000).toFixed(n < 1e4 ? 1 : 0)}k` : `${(n / 1e6).toFixed(1)}M`
+function span(s) {
+  s = Math.max(0, Math.floor(s))
+  if (s >= 86400) return `${Math.floor(s / 86400)}d`
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h${String(Math.floor(s % 3600 / 60)).padStart(2, 0)}m`
+}
+const MARKED = /(`[^`\n]+`|(?<![\w*])\*\*\S(?:[^*\n]*\S)?\*\*(?![\w*]))/g  // the marks of Markdown for code and bold
+const inner = marked => marked[0] === "`" ? marked.slice(1, -1) : marked.slice(2, -2)
+const first = text => (String(text).split("\n").map(l => l.replace(/^\s*(#+|[-*>])\s+/, "").trim()).find(Boolean) || "").replace(MARKED, inner)
+
+// The beginning of a JSON text that may have been cut off anywhere, as words. What an agent has written stays as it is.
+const word = s => { for (const t of [s, s.replace(/\\(u.{0,3})?$/, "") + '"']) try { return JSON.parse(t) } catch {} return "" }
+function brief(json) {
+  json = json.replace(/\{"\$file": ?"\w*", ?"name": ?("([^"\\]|\\.)*"?)\}?/g, "$1").replace(/\{"\$[^{]*$/, "")  // of a file only its name
+  if (json === "null") return ""
+  const inside = []
+  let out = "", last = ""
+  for (const [, t] of json.matchAll(/("(?:[^"\\]|\\.)*(?:"|\\?$)|[[\]{},]|[^\s[\]{},:"]+)/g)) {
+    const key = inside.at(-1) === "{" && (last === "{" || last === ",")
+    if (t === ",") out += last === "}" || inside.length === 1 && inside[0] === "[" ? "\n" : /[.!?:;。！？]$/.test(out) ? " " : ", "
+    else if (t === "[" || t === "{") inside.push(t)
+    else if (t === "]" || t === "}") inside.pop() && inside.length && "[{".includes(last) && (out += "–")
+    else if (!key) out += t[0] === '"' ? word(t) : t
+    else if (/.[^\\]"$/.test(t)) out += word(t) + ": "  // a name that was cut says nothing
+    last = t
+  }
+  return out.trim()
+}
+function isData(text) {  // or a sentence that begins with a bracket
+  if (/^[[{]/.test(text)) try { JSON.parse(text); return true } catch { return text.length > 239 && /^(\{"|\[["{[\d-])/.test(text) }
+}
+// Of several texts the first that is more than a path or a word.
+const telling = texts => texts.find(t => /\s|[^\x00-\x7f]/.test(t.trim()))
+function titled(given) {
+  if (!isData(given)) return given
+  const texts = [...given.matchAll(/"(?:[^"\\]|\\.)*(?:"|\\?$)(\s*:)?/g)].filter(([, name]) => !name).map(([t]) => word(t))
+  return telling(texts) || brief(given).replaceAll("\n", ", ")
+}
+function asked(run) {
+  const all = Object.entries(run.asked || {}).filter(([, v]) => v !== null && v.length !== 0)
+  const texts = all.map(([, v]) => v).filter(v => typeof v === "string" && v.trim())
+  return first(telling(texts) ?? texts[0] ?? all.map(([k, v]) => `${k}: ${brief(JSON.stringify(v)).replaceAll("\n", ", ")}`).join(", ")) || run.folder
+}
+
+// News about agents: null for who is no longer in the run.
+function apply(people, news, fresh) {
+  if (fresh) people.clear()
+  for (const name in news) if (name) news[name] ? people.set(name, news[name]) : people.delete(name)
+  for (const a of people.values()) a.title = first(titled(a.given)) || a.task || a.name
+}
+
+function says(a, people) {
+  if (a.state === "held") return say("held_says")
+  if (a.state === "working") return a.doing || say("begins")
+  if (a.state === "gaveup" || a.state === "done") return a.result === "null" ? "" : first(brief(a.result)) || say("nothing")
+  if (a.state !== "waiting" || a.note) return a.note === "for its own command" ? say("own") : a.note
+  const others = [...people.values()].filter(b => b.starter === a.name && b.state !== "done" && b.state !== "gaveup").map(b => b.name)
+  return others.length ? say("for", others.slice(0, 2).join(", "), Math.max(0, others.length - 2)) : say("behind")
+}
+const matches = (a, find) => !find || [a.name, a.kind, a.task, a.title, a.given, a.note, a.doing, a.result].join(" ").toLowerCase().includes(find)
+
+// The column: what is up, those who need you first.
+function column(run, people, now, {find = "", open = new Set()} = {}) {
+  const out = [], all = [...people.values()].filter(a => matches(a, find)), many = people.size > 12, over = run.state !== "running"
+  if (over && !find) out.push({id: "#over", what: "over", state: run.state, ...(run.state === "done" ? {value: run.result} : {error: run.error})})
+  const order = {
+    working: a => -Math.floor(silence(a, now) / 60) * 1e10 + a.began, queued: a => a.began, gaveup: a => -a.ended, done: a => -a.ended,
+  }
+  for (const [group, few] of Object.entries(GROUPS)) {
+    const age = order[group] || (a => a.since), inside = all.filter(a => sign(a) === group).sort((a, b) => age(a) - age(b))
+    if (!inside.length) continue
+    out.push({id: "#" + group, what: "group", group, count: inside.length})
+    const limit = over ? 50 : few, shown = !many || open.has(group) || inside.length <= limit + 1 ? inside : inside.slice(0, limit)
+    for (const a of shown) {
+      const quiet = silence(a, now), took = a.ended && say("took", span(a.took))
+      const age = group === "working" ? quiet >= 60 ? say("silent", span(quiet)) : a.told && span(now - a.told)
+        : group !== "paused" && group !== "dropped" && (took || span(now - a.since))
+      out.push({id: a.name, what: "agent", sign: group, title: a.title, says: says(a, people), old: quiet >= SILENT, age: age || ""})
+    }
+    if (!many || inside.length <= limit + 1) continue
+    out.push({id: "#more " + group, what: "more", group, text: shown === inside ? say("less") : say("more", inside.length - limit)})
+  }
+  if (find && !out.length) out.push({id: "#none", what: "none", text: say("none_found")})
+  return out
+}
+
+const push = (map, key, value) => map.has(key) ? map.get(key).push(value) : map.set(key, [value])
+
+// Rows: everybody stands below what he depends on, and whoever uses a result also below all who were started for it.
+// If two depend on each other, whoever began earlier stands above, and the way back has no line.
+function rows(agents) {
+  const by = new Map(agents.map(a => [a.name, a])), row = new Map(), low = new Map(), before = new Map()
+  const ups = a => [a.starter, ...a.sources].filter(n => by.has(n) && n !== a.name)
+  const needs = (n, goal, seen = new Set([n])) => ups(by.get(n)).some(u => u === goal || !row.has(u) && !seen.has(u) && needs(u, goal, seen.add(u)))
+  const place = a => {
+    for (const n of ups(a)) if (!row.has(n) && !needs(n, a.name)) place(by.get(n))
+    const from = new Map(), above = []
+    if (row.has(a.starter)) from.set(a.starter, "sent")
+    for (const s of a.sources) if (row.has(s)) from.set(s, "gave")
+    if ([...from.keys()].some(s => s !== a.starter && by.get(s).starter === a.starter)) from.delete(a.starter)  // it hangs on somebody from there already
+    for (let s = a.starter; row.has(s) && !above.includes(s); s = by.get(s).starter) above.push(s)
+    const mine = Math.max(-1, ...[...from].map(([s, how]) => how === "gave" && !above.includes(s) ? low.get(s) : row.get(s))) + 1
+    row.set(a.name, mine)
+    before.set(a.name, from)
+    for (const s of [a.name, ...above]) low.set(s, Math.max(low.get(s) ?? 0, mine))
+  }
+  for (const a of agents) row.has(a.name) || place(a)
+  return {row, before}
+}
+
+// CROWD: more of a kind in a row are a field. CELL: how wide a single agent may be. TOP: heading of a field. LANE: between two lines that pass
+const CROWD = 9, SIGN = 14, CELL = [110, 240], GAP = 14, LANE = 13, TOP = 34
+
+// Boxes: single agents, as wide as the fullest row allows, and fields with one sign for each, in the order in which they were started.
+function boxes(agents, row, width, pitch) {
+  const kinds = new Map(), out = [], single = new Map(), taken = new Map(), kind = a => `${row.get(a.name)} ${a.kind}`
+  const room = width - 3 * LANE, most = Math.floor((room - 20) / pitch), add = (map, r, n) => map.set(r, (map.get(r) || 0) + n)  // some for lines that pass
+  const columns = n => Math.min(most, [10, 14, 20, 28, 40, 56].find(c => c * c / 3.5 >= n) || 80)
+  for (const a of agents) push(kinds, kind(a), a)
+  for (const [k, l] of kinds) l.length > CROWD ? add(taken, parseInt(k), columns(l.length) * pitch + 20 + GAP) : add(single, parseInt(k), l.length)
+  const least = (room + GAP) / Math.max(1, Math.floor((room + GAP) / (CELL[0] + GAP)))
+  const share = [...single].map(([r, n]) => (width + GAP - (taken.get(r) || 0)) / n).map(w => w < CELL[0] + GAP ? least : w)
+  const cell = Math.floor(Math.min(CELL[1] + GAP, ...share)) - GAP, slim = cell < 170, tall = slim ? 71 : 52  // three lines of title, or two
+  agents.forEach((a, order) => {
+    const many = kinds.get(kind(a)), box = {id: a.name, row: row.get(a.name), order}
+    if (many.length <= CROWD) return out.push({...box, names: [a.name], left: SIGN / 2, right: cell - SIGN / 2, tall, slim})
+    if (many[0] !== a) return
+    const cols = columns(many.length), half = cols * pitch / 2 + 10, high = TOP + Math.ceil(many.length / cols) * pitch + 8
+    out.push({...box, id: kind(a), names: many.map(b => b.name), kind: a.kind, cols, pitch, left: half, right: half, tall: high})
+  })
+  return out
+}
+
+// Places for everything in a page of this size. In fields the signs stand closer if it does not fit otherwise, and further apart for a finger.
+function plan(agents, width, height, finger) {
+  const wide = arrange(agents, width, height, finger ? 28 : 22)
+  return !finger && wide.height > height && wide.boxes.some(b => b.cols) ? arrange(agents, width, height, 18) : wide
+}
+// It depends on who is there, not on how they stand, so nobody moves when a state changes.
+function arrange(agents, width, height, pitch) {
+  agents = [...agents].sort((a, b) => a.began - b.began || a.name.localeCompare(b.name, "en", {numeric: true}))
+  const {row, before} = rows(agents), all = boxes(agents, row, width, pitch), links = connect(all, before), lines = lined(all, links, width)
+  pass(lines, links, width)
+  const tall = raise(lines, height), spots = new Map()
+  for (const b of all) b.names.forEach((n, i) => spots.set(n, !b.cols ? {x: b.x, y: b.y + SIGN / 2 + 2, box: b} :
+    {x: b.x - b.left + 10 + b.pitch * (i % b.cols + .5), y: b.y + TOP + b.pitch * (Math.floor(i / b.cols) + .5), box: b, lane: b.pitch / 2}))
+  return {boxes: all, links, before, spots, height: tall, width: Math.max(width, ...lines.flat().map(b => b.x + b.right))}
+}
+const mean = (boxes, of) => boxes.reduce((s, b) => s + of(b), 0) / boxes.length
+
+// One link for all who go from one box to the same other one.
+function connect(all, before) {
+  const home = new Map(all.flatMap(b => b.names.map(n => [n, b]))), links = new Map()
+  for (const [name, from] of before) for (const [n, how] of from) {
+    const u = home.get(n), v = home.get(name), key = `${u.id}>${v.id}`
+    if (!links.has(key)) links.set(key, {u, v, how, pairs: []})
+    links.get(key).pairs.push([n, name])
+    if (how === "gave") links.get(key).how = how
+  }
+  return [...links.values()]
+}
+
+// Rows that are too long go on in the next line, like text. Lines of about the same length, not a full one and a rest.
+function lined(all, links, width) {
+  const lines = []
+  for (let r = 0; r <= Math.max(-1, ...all.map(b => b.row)); r++) {
+    const line = all.filter(b => b.row === r)
+    for (const b of line) { const ups = links.filter(l => l.v === b); b.want = ups.length ? mean(ups, l => l.u.x) : width / 2 }
+    line.sort((a, b) => a.want - b.want || a.order - b.order)
+    const most = broken(line, width).length
+    let limit = width
+    while (limit > CELL[1] && broken(line, limit - 20).length === most) limit -= 20
+    for (const l of broken(line, limit)) { for (const b of l) b.line = lines.length; lines.push(l); settle(l, width) }
+  }
+  return lines
+}
+function broken(row, width) {
+  const out = []
+  let used = Infinity
+  for (const b of row) {
+    used += b.left + b.right + GAP
+    if (used > width + GAP) { out.push([]); used = b.left + b.right + GAP }
+    out.at(-1).push(b)
+  }
+  return out
+}
+
+// A link that passes lines takes a little room in each. Links with the same beginning or the same end go together. Then everybody moves to where
+// his neighbours above and below are, a few times; after eight rounds nothing moves any more that one would see.
+function pass(lines, links, width) {
+  const count = (end, box) => links.filter(l => l[end] === box).length
+  for (const l of links) {
+    const down = count("u", l.u) >= count("v", l.v), trunk = down ? l.u : l.v
+    l.path = [l.u]
+    for (let n = l.u.line + 1; n < l.v.line; n++) {
+      const id = `${n} ${trunk.id} ${down} ${l.how}`
+      let p = lines[n].find(b => b.id === id)
+      if (!p) lines[n].push(p = {id, bend: true, line: n, order: trunk.order, left: 0, right: 0, x: trunk.x})
+      l.path.push(p)
+    }
+    l.path.push(l.v)
+  }
+  for (const b of lines.flat()) { b.up = []; b.down = [] }
+  for (const l of links) l.path.slice(1).forEach((b, i) => { l.path[i].down.push(b); b.up.push(l.path[i]) })
+  for (let round = 0; round < 8; round++) for (const l of round % 2 ? [...lines].reverse() : lines) {
+    for (const b of l) { const near = round % 2 ? b.down : b.up; b.want = near.length ? mean(near, n => n.x) : b.x }
+    const slim = !l.some(b => b.cols) && l.filter(b => !b.bend).length === 1  // on a phone: what only passes goes left of the one who stands there
+    l.sort((a, b) => slim && !!b.bend - !!a.bend || a.want - b.want || a.order - b.order)
+    settle(l, width)
+  }
+}
+
+// Nobody closer than allowed, everybody as near as possible to where it wants to be (pool adjacent violators), and all inside the page.
+function settle(line, width) {
+  const pools = [], at = p => p.sum / p.n
+  let shift = 0
+  line.forEach((b, i) => {
+    if (i) shift += line[i - 1].right + (b.bend && line[i - 1].bend ? LANE : GAP) + b.left
+    b.shift = shift
+    pools.push({sum: b.want - shift, n: 1})
+    while (pools.length > 1 && at(pools.at(-2)) >= at(pools.at(-1))) { const p = pools.pop(); pools.at(-1).sum += p.sum; pools.at(-1).n += p.n }
+  })
+  const low = line[0].left, high = Math.max(low, width - line.at(-1).right - shift)
+  let i = 0
+  for (const p of pools) for (let k = 0; k < p.n; k++, i++) line[i].x = Math.max(low, Math.min(high, at(p))) + line[i].shift
+}
+
+// How high everything stands: more room between rows than between the lines of one row, and what is left over is shared out. Returns the whole height.
+function raise(lines, height) {
+  const row = l => l.find(b => !b.bend).row, tall = lines.map(l => Math.max(...l.map(b => b.tall || 0)))
+  const step = lines.map((l, i) => !i ? 0 : row(l) === row(lines[i - 1]) ? 26 : 50), all = [...tall, ...step].reduce((a, b) => a + b, 0)
+  const extra = Math.max(0, Math.min(42, (height - all) / (lines.length + 1)))
+  let y = 0
+  lines.forEach((l, i) => { y += step[i] && step[i] + extra; for (const b of l) { b.y = y; b.bottom = y + tall[i] } y += tall[i] })
+  return y
+}
+
+// From one vertical run to the next: down, over with round corners, down.
+function bend(x0, y0, x1, y1) {
+  if (Math.abs(x1 - x0) < 1) return `L${x1} ${y1}`
+  const g = y1 - y0, r = Math.min(9, g * .3, Math.abs(x1 - x0) / 2), a = y0 + g * .32, b = y1 - g * .32
+  const long = Math.hypot(x1 - x0, b - a), dx = (x1 - x0) / long * r, dy = (b - a) / long * r, at = (...n) => n.map(x => x.toFixed(1)).join(" ")
+  return `V${at(a - r)}Q${at(x0, a, x0 + dx, a + dy)}L${at(x1 - dx, b - dy)}Q${at(x1, b, x1, b + r)}V${at(y1)}`
+}
+const leaves = b => b.bend ? b.bottom : b.cols ? b.y + b.tall : b.y + SIGN + 5, enters = b => b.bend || b.cols ? b.y : b.y - 3
+function wire(path) {
+  let d = `M${path[0].x.toFixed(1)} ${leaves(path[0])}`
+  path.slice(1).forEach((b, i) => { d += `V${path[i].bottom}${bend(path[i].x, path[i].bottom, b.x, enters(b))}${b.bend ? `V${b.bottom}` : ""}` })
+  return d
+}
+// The quiet lines, every piece once, in one path of each sort: where two run together they are not brighter.
+function wires(p) {
+  const pieces = how => p.links.filter(l => l.how === how).flatMap(l => l.path.slice(1).map((b, i) => wire([l.path[i], b])))
+  return ["sent", "gave"].map(how => ({id: how, how, d: [...new Set(pieces(how))].join("")}))
+}
+
+// The way of one agent: what it builds on, all the way up, and what came from it, all the way down.
+function trace(p, name) {
+  const after = new Map(), ups = new Set([name]), downs = new Set([name]), out = []
+  if (!p.spots.has(name)) return {lit: new Set(), wires: out}
+  for (const [n, from] of p.before) for (const u of from.keys()) push(after, u, n)
+  for (const n of ups) for (const u of p.before.get(n).keys()) ups.add(u)
+  for (const n of downs) for (const d of after.get(n) || []) downs.add(d)
+  for (const l of p.links) {
+    const pairs = l.pairs.filter(([a, b]) => ups.has(a) && ups.has(b) || downs.has(a) && downs.has(b))
+    if (pairs.length > 12) out.push({id: `${l.u.id}>${l.v.id}`, how: l.how, d: wire(l.path)})  // one line for all of them
+    else for (const [from, to] of pairs) {
+      out.push({id: `${from}>${to}`, how: p.before.get(to).get(from), d: route(p.spots.get(from), p.spots.get(to), l.path), tip: !l.v.cols})
+    }
+  }
+  return {lit: new Set([...ups, ...downs]), wires: out}
+}
+// Inside a field a line runs between the columns of signs.
+function route(from, to, path) {
+  const x = from.x + (from.lane || 0), end = {...path.at(-1), x: to.x - (to.lane || 0)}
+  let d = wire([{...path[0], x}, ...path.slice(1, -1), end])
+  if (from.lane) d = `M${from.x + SIGN / 2 + 2} ${from.y}H${x - 3}Q${x} ${from.y} ${x} ${from.y + 3}` + d.replace(/^M\S+ [\d.]+/, "")
+  return to.lane ? `${d}V${to.y - 3}Q${end.x} ${to.y} ${end.x + 3} ${to.y}H${to.x - SIGN / 2 - 2}` : d
+}
+
+// Where the card goes: beside what it is about, never over it, and over as few as possible of `others`.
+function beside(spot, card, view, others = []) {
+  const clip = (v, size, room) => Math.max(10, Math.min(v, room - size - 10)), right = spot.x + spot.w + 18, left = spot.x - card.w - 18
+  const over = (a, s) => a.x < s.x + s.w + 4 && s.x - 4 < a.x + card.w && a.y < s.y + s.h + 4 && s.y - 4 < a.y + card.h
+  const near = [[spot.x - 16, spot.y + spot.h + 14], [spot.x - 16, spot.y - card.h - 14], [right, spot.y - 14], [left, spot.y - 14]]
+  const places = [...near, [view.w, view.h], [0, view.h], [view.w, 0], [0, 0]].map(([x, y]) => ({x: clip(x, card.w, view.w), y: clip(y, card.h, view.h)}))
+  const bad = a => (over(a, spot) ? 1e6 : 0) + others.filter(s => over(a, s)).length
+  return places.reduce((a, b) => bad(b) < bad(a) ? b : a)
+}
+
+const isFile = v => v && typeof v === "object" && /^[0-9a-f]{64}$/.test(v.$file)
+const files = v => isFile(v) ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(files) : []
+// A step of a tool comes as {"its": "input"}\n-> its answer. Of an input with one part only that part is shown.
+function step(text) {
+  const [, given, , answer = ""] = text.match(/^(.*?)(\n-> ([^]*))?$/) || []
+  try {
+    const v = JSON.parse(given), all = Object.entries(v || {})
+    return {given: all.length === 1 && isNaN(all[0][0]) ? all[0][1] : v, answer}
+  } catch { return {given: text, answer: ""} }
+}
+</script>
+
+<script>
+"use strict"
+const $ = id => document.getElementById(id), map = $("map"), PAD = 30
+const people = new Map(), open = new Set()  // open: groups that are shown whole
+let run = {state: ""}, skew = 0, lost = 0  // skew: how far the clock of this browser is off, lost: when the connection broke
+let on = "", side = "", known = null, layout = null, from = null  // the chosen agent, whose story is open, all about it, the map, where the focus came from
+
+if (/^zh/i.test(navigator.language)) { tongue = 1; document.documentElement.lang = "zh" }
+function el(tag, how, ...kids) {
+  const e = Object.assign(document.createElement(tag), typeof how === "string" ? {className: how} : how)
+  e.append(...kids.filter(k => k != null && k !== ""))
+  return e
+}
+function draw(tag, attrs, ...kids) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag)
+  for (const k in attrs) e.setAttribute(k, attrs[k])
+  e.append(...kids)
+  return e
+}
+const mark = (kind, old) => draw("svg", {class: `sign ${kind}${old ? " old" : ""}`, viewBox: "0 0 14 14"}, draw("use", {href: "#" + kind}))
+const button = (name, go, ...kids) => el("button", {className: name, onclick: e => go(!e.detail, e.target)}, ...kids)  // go(true): it was the keyboard
+const time = () => lost || Date.now() / 1000 + skew
+const alive = () => run.state === "running" && !lost
+const find = () => $("find").value.trim().toLowerCase()
+const clock = at => new Date(at * 1000).toTimeString().slice(0, 8)
+
+// Only what has changed is drawn anew. The children of `parent` go by id, and who stays is kept: a click that has begun survives the news, and the focus.
+function renew(e, what, fill) {
+  const now = JSON.stringify(what), hands = () => [...e.querySelectorAll("a, button")]
+  if (e.now === now) return
+  const at = hands().indexOf(document.activeElement)
+  e.now = now
+  fill(e, what)
+  if (at >= 0 && document.activeElement === document.body) hands().slice(0, at + 1).at(-1)?.focus({preventScroll: true})
+}
+function sync(parent, items, make, fill) {
+  const ids = new Set(items.map(i => i.id)), old = new Map(), was = document.activeElement
+  for (const e of [...parent.children]) ids.has(e.dataset.id) ? old.set(e.dataset.id, e) : e.remove()  // first, so that nobody else has to move
+  let next = parent.firstChild
+  for (const item of items) {
+    const e = old.get(item.id) || make(item)
+    e.dataset.id = item.id
+    e === next ? next = next.nextSibling : parent.insertBefore(e, next)
+    renew(e, item, fill)
+  }
+  if (was !== document.activeElement && was?.isConnected) was.focus({preventScroll: true})
+}
+
+// news: everything when the stream begins, then what has changed
+
+const feed = new EventSource("/teem/run")
+let fresh = true, patience = 0, due = 0
+feed.onopen = () => { fresh = true; clearTimeout(patience); patience = lost = 0; paint() }
+feed.onerror = () => { const at = time(); patience ||= setTimeout(() => { lost = at; paint() }, 4000) }  // one that ends and begins again at once is not lost
+feed.onmessage = e => {
+  const news = JSON.parse(e.data), who = side || on
+  apply(people, news, fresh)
+  fresh = false
+  skew = +e.lastEventId - Date.now() / 1000  // the browser may be on another computer
+  run = news[""] || run
+  head()  // now: a tab in the background paints nothing, but its title is seen
+  if (who && news[who]) learn(who)
+  paint()
+}
+function paint() { due ||= requestAnimationFrame(show) }
+function show() {
+  due = 0
+  if (!run.state) return
+  if (side && side !== "#run" && !people.has(side)) return hush()
+  const focus = document.activeElement?.closest?.("[data-id]")?.dataset.id
+  document.body.classList.toggle("still", !alive())
+  head()
+  const rows = column(run, people, time(), {find: find(), open})
+  sync($("now"), rows.map(i => i.what === "agent" ? {...i, on: i.id === on, enter: i.sign === "you" && alive()} : i), row, fillRow)
+  if (map.offsetParent) drawMap()
+  card()
+  if (side) story()
+  if (focus && document.activeElement === document.body) {  // it stands somewhere else now
+    const id = `[data-id="${CSS.escape(focus)}"]`
+    document.querySelector(`button${id}, ${id} button`)?.focus({preventScroll: true})
+  }
+}
+
+const spent = x => [x.tokens && say("tokens", short(x.tokens)), x.cost >= .005 && `$${x.cost.toFixed(2)}`]
+const joined = parts => parts.filter(Boolean).join("  ·  ")
+function head() {
+  const all = [...people.values()], needs = all.filter(a => sign(a) === "you").length, going = run.state === "running"
+  const kind = {running: "working", failed: "gaveup", stopped: "paused", killed: "paused"}[run.state] || "done"
+  document.title = (needs ? `(${needs}) ` : "") + asked(run)
+  renew($("asked"), [kind, asked(run)], (e, [kind, text]) => e.replaceChildren(mark(kind), el("b", "name cut", text)))
+  $("state").textContent = say(!going ? "over_" + run.state : lost ? "was" : "running", span((going ? time() : run.ended) - run.started))
+  $("facts").textContent = joined([all.length && say("agents", all.length, all.filter(a => a.state === "done").length), ...spent(run)])
+  $("lost").hidden = !lost
+  $("lost").textContent = lost ? say("lost", clock(lost - skew)) : ""
+}
+
+// the column
+
+function row(i) {
+  if (i.what === "group") return el("h2", `group label ${i.group}`, el("span"), el("span"))
+  if (i.what === "more") return button("more", () => { open.delete(i.group) || open.add(i.group); paint() })
+  if (i.what === "agent") return el("div", "", button("pick", keys => choose(i.id === on && !side ? "" : i.id, keys)))
+  return el("div", i.what === "over" ? `over ${i.state}` : "more")
+}
+const quietly = (how, i) => el("div", how, el("span", "kind", i.id), i.says ? "  ·  " + i.says : "")
+function fillRow(e, i) {
+  if (i.what === "group") { e.firstChild.textContent = say(i.group); e.lastChild.textContent = i.count }
+  else if (i.what === "over") over(e, i)
+  else if (i.what !== "agent") e.textContent = i.text
+  else {
+    e.className = `row ${i.sign}${i.on ? " on" : ""}`
+    e.firstChild.title = i.id
+    e.firstChild.replaceChildren(mark(i.sign, i.old), el("span", "title cut", i.title), el("span", i.old ? "age old" : "age", i.age), quietly("says clamp", i))
+    i.enter ? e.children[1] || e.append(door(i.id)) : e.children[1]?.remove()
+  }
+}
+function over(e, i) {
+  if (i.state !== "done" && i.state !== "failed") return e.replaceChildren(el("p", "next", say("goes_on")))
+  const done = i.state === "done", value = done ? i.value ?? say("empty") : i.error, body = el("div", "body long", data(value, !done))
+  e.replaceChildren(el("h2", "label", say(done ? "result" : "failed")), body, done ? "" : el("p", "next", say("repair")))
+  if (body.scrollHeight <= body.clientHeight + 4) return body.classList.remove("long")
+  body.after(...files(value).map(f => data(f)), button("act", keys => tell("#run", keys), say("whole")))
+}
+
+// a value: text, files as links, lists and records. raw: a text that is no Markdown
+
+function data(v, raw) {
+  if (isFile(v)) return el("a", {className: "file", href: `/teem/file/${v.$file}/${encodeURIComponent(v.name)}`, target: "_blank"}, v.name)
+  if (Array.isArray(v) && v.length) return el("ul", "data", ...v.map(x => el("li", "", data(x, raw))))
+  const parts = v && typeof v === "object" && !Array.isArray(v) && Object.entries(v)
+  if (parts) return el("dl", "data", ...parts.flatMap(([k, x]) => [el("dt", "", k), el("dd", "", data(x, raw))]))
+  const text = v == null || v.length === 0 ? say("nothing") : String(v).trim()
+  return el("div", "said", ...raw ? [text] : prose(text))
+}
+// Headings, lists, bold and code are shown as what they are. Everything else stands there as it was written.
+function prose(text) {
+  const words = line => line.split(MARKED).map((t, i) => !(i % 2) ? t : t[0] === "`" ? el("code", "", inner(t)) : el("b", "", ...words(inner(t))))
+  const out = []
+  let code = null
+  for (const line of text.split("\n")) {
+    const [, head, room, point, rest] = line.match(/^(?:(#{1,6} )|( *)([-*] |\d+[.)] ))?([^]*)$/)
+    if (/^ *```/.test(line)) code ? code = null : out.push(code = el("pre"))
+    else if (code) code.append(line + "\n")
+    else if (head) out.push(el("b", "", ...words(rest), "\n"))
+    else if (point) out.push(el("div", {className: "item", style: `margin-left:${room.length / 2}em`}, point.replace(/^[-*]/, "–"), ...words(rest)))
+    else out.push(el("div", line.trim() ? "" : "gap", ...words(line)))
+  }
+  return out
+}
+
+// the map
+
+function drawMap() {
+  const all = [...people.values()], now = time(), q = find(), main = map.parentNode, narrow = $("views").offsetParent
+  $("none").hidden = all.length > 0
+  $("none").textContent = say(run.state === "running" ? "nobody" : "nobody_was")
+  $("world").hidden = !all.length
+  if (!all.length) return
+  // As large as without the panel: when that opens, everybody stays where he is.
+  const size = [main.clientWidth - $("now").offsetWidth - (map.offsetWidth - map.clientWidth) - 2 * PAD, main.clientHeight - 2 * PAD - 30]
+  const shape = size + all.map(a => `${a.name} ${a.kind} ${a.starter} ${a.sources}`).join()
+  if (layout?.shape !== shape) layout = {...plan(all, ...size, narrow), shape}
+  const way = trace(layout, on), lit = q ? new Set(all.filter(a => matches(a, q)).map(a => a.name)) : way.lit
+  const wide = layout.width + 2 * PAD - 1, high = layout.height + 2 * PAD
+  $("world").style.cssText = `width:${wide}px;height:${high + 30}px`
+  $("world").classList.toggle("dimmed", q !== "" || way.lit.size > 1)
+  $("wires").setAttribute("viewBox", `${-PAD} ${-PAD} ${wide} ${high}`)
+  const bright = way.wires.map(w => ({...w, id: "lit " + w.id, lit: true}))
+  sync($("wires"), [...wires(layout), ...bright], () => draw("path", {}), (e, w) => {
+    const all = {class: `wire ${w.how}${w.lit ? " lit" : ""}`, d: w.d, "marker-end": w.tip ? "url(#tip)" : "none"}
+    for (const k in all) e.setAttribute(k, all[k])
+  })
+  const look = id => {
+    const a = people.get(id), quiet = silence(a, now), old = quiet >= SILENT
+    return {id, old, sign: sign(a), on: id === on, lit: lit.has(id), title: a.title, state: old ? say("silent", span(quiet)) : say(a.state)}
+  }
+  sync($("nodes"), layout.boxes.map(b => {
+    const place = `left:${b.x - b.left + PAD}px;top:${b.y + PAD}px;width:${b.left + b.right}px;height:${b.tall}px`
+    if (b.cols) {
+      const [done, gaveup] = ["done", "gaveup"].map(s => b.names.filter(n => people.get(n).state === s).length)
+      return {id: b.id, place, head: say("field", b.kind, done, gaveup, b.names.length), signs: b.names.map(look), cols: b.cols, pitch: b.pitch}
+    }
+    const a = people.get(b.id), i = look(b.id), live = ["you", "trouble", "working", "waiting"].includes(i.sign)
+    return {...i, place, live, slim: b.slim, says: b.slim ? "" : i.old ? i.state : live && first(says(a, people))}  // a stump of it says nothing
+  }), i => i.cols ? el("div", "field", el("h3"), el("div")) : el("button"), fillBox)
+  $("legend").style.cssText = `left:${PAD}px;top:${high}px`
+  for (const e of $("legend").children) e.hidden = !layout.links.some(l => l.how === e.dataset.say)
+}
+const classes = (i, ...more) => [...["on", "lit", "old", "live", "slim"].filter(k => i[k]), ...more].join(" ")
+function fillBox(e, i) {
+  e.style.cssText = i.place
+  if (!i.cols) {
+    e.className = classes(i, "one", i.sign)
+    e.title = `${i.id}, ${i.state}: ${i.title}`
+    return e.replaceChildren(el("span", "ring", mark(i.sign, i.old)), el("div", "", el("div", "title clamp", i.title), quietly("says cut", i)))
+  }
+  e.firstChild.textContent = i.head
+  sync(e.lastChild, i.signs.map((s, n) => ({...s, n, cols: i.cols, pitch: i.pitch})), () => el("button"), (b, s) => {
+    b.className = classes(s, s.pitch < 20 ? "close" : "")
+    b.style.cssText = `left:${10 + s.pitch * (s.n % s.cols)}px;top:${TOP + s.pitch * Math.floor(s.n / s.cols)}px;width:${s.pitch}px;height:${s.pitch}px`
+    b.title = b.ariaLabel = `${s.id}, ${s.state}: ${s.title}`
+    b.tabIndex = s.on || !s.n ? 0 : -1  // the arrows go on from there
+    b.replaceChildren(el("span", "ring", mark(s.sign, s.old)))
+  })
+}
+
+// the card beside the chosen one
+
+function door(name) {
+  const {state} = people.get(name), needs = state === "asking" ? "answer" : state === "held" ? "talk" : "", href = "/teem/enter/" + encodeURIComponent(name)
+  if (alive()) return el("a", {className: needs ? "act main" : "act", href, target: "_blank"}, say(needs || "enter"))
+  const command = `teem enter ${name}`
+  return button("act code cut", async (_, b) => {
+    await navigator.clipboard.writeText(command)
+    b.textContent = say("copied")
+    setTimeout(() => b.textContent = command, 1500)
+  }, command)
+}
+// The first line of the card and of the panel. The way into the conversation stands first where somebody needs it.
+function opening(e, i, words, close, happened = "") {
+  const way = i.enter ? door(i.name) : "", cross = Object.assign(button("x", close, "×"), {ariaLabel: say("close")})
+  e.replaceChildren(i.sign ? mark(i.sign, i.old) : "", words, el("div", "acts", ...i.sign === "you" ? [way, happened] : [happened, way], cross))
+}
+function card() {
+  const c = $("card"), a = people.get(on)
+  c.hidden = !a || !!side
+  if (c.hidden) return
+  const more = known?.name === on ? known : null, found = files(more?.calls.at(-1)?.result)
+  const who = [...new Set([...a.sources, a.starter])].filter(n => people.has(n)), stopped = a.state === "paused" || a.state === "dropped"
+  const text = (a.state === "done" || a.state === "gaveup") && brief(a.result) || says(a, people)
+  const now = stopped ? a.last : run.state === "running" ? time() : run.ended
+  const took = a.took + (a.told && !a.ended ? now - a.told : 0)
+  c.className = sign(a)
+  c.ariaLabel = a.name
+  const enter = more ? more.session : a.state !== "queued"
+  const line = {id: "top", state: a.state, sign: sign(a), old: silence(a, time()) >= SILENT, name: on, enter, alive: alive()}
+  sync(c, [line, {id: "name clamp", text: a.title}, {id: "says clamp", text: found[0]?.name === text ? "" : text}, {id: "found", found},
+    {id: "chips", rest: who.length - 5, who: who.slice(0, 5).map(n => ({n, sign: sign(people.get(n)), title: people.get(n).title}))},
+    {id: "label", text: joined([on, took ? span(took) : "", ...spent(a)])}], i => el("div", i.id), fillCard)
+  put()
+}
+function fillCard(e, i) {
+  const chip = w => Object.assign(button("", keys => choose(w.n, keys), el("i", "", "↑"), mark(w.sign), el("span", "cut", w.title)), {title: w.n})
+  if (i.id === "top") opening(e, i, el("span", "", say(i.state)), () => choose(""), button("act", keys => tell(i.name, keys), say("happened")))
+  else if (i.found) e.replaceChildren(...i.found.map(f => el("div", "", data(f))))
+  else if (i.who) e.replaceChildren(...i.who.map(chip), i.rest > 0 ? el("span", "quiet", say("more", i.rest)) : "")
+  else e.textContent = i.text
+  e.hidden = !(i.sign || i.text || i.found?.length || i.who?.length)
+}
+function put() {
+  const c = $("card"), s = layout?.spots.get(on), box = map.getBoundingClientRect(), main = map.parentNode.getBoundingClientRect()
+  if (c.hidden || !s || !map.offsetParent) return
+  const x = PAD - map.scrollLeft, y = PAD - map.scrollTop, others = []
+  const place = s => ({x: s.x - 9 + x, y: s.y - 9 + y, w: s.box.cols ? 18 : s.box.right + 9, h: s.box.cols ? 18 : s.box.tall})
+  for (const n of trace(layout, on).lit) { const p = place(layout.spots.get(n)); if (n !== on && p.y > -9 && p.y < box.height) others.push(p) }
+  if (s.box.cols) others.push({x: s.box.x - s.box.left + x, y: s.box.y + y, w: 200, h: TOP})  // the heading of its field
+  const at = beside(place(s), {w: c.offsetWidth, h: c.offsetHeight}, {w: map.clientWidth, h: map.clientHeight}, others)
+  c.style.cssText = `left:${at.x + box.x - main.x}px;top:${at.y + box.y - main.y}px`
+}
+// With the keyboard the focus goes along. When the card or the panel closes, it goes back to where it came from.
+function choose(name, keys) {
+  const was = document.activeElement, inside = $("card").contains(was)
+  if (name && !inside) from = was
+  on = name
+  if (side) name ? tell(name) : hush()
+  else if (name) learn(name)
+  show()
+  reach()
+  if (name && keys) $("card").querySelector("a, button")?.focus()
+  if (!name && inside) from?.focus()
+}
+function reach() {  // the chosen one is in sight
+  if (!on || !map.offsetParent) return
+  $("nodes").querySelector(`button[data-id="${CSS.escape(on)}"]`)?.scrollIntoView({block: "nearest", inline: "nearest"})
+  put()
+}
+async function learn(name) {
+  const r = name !== "#run" && await fetch("/teem/agent/" + encodeURIComponent(name)).catch(() => null), all = r?.ok && await r.json()
+  if (!all || name !== (side || on)) return
+  known = all
+  side ? story() : card()
+}
+
+// the panel: everything about one agent, the newest at the end, or about the run
+
+function tell(name, keys) {
+  if ($("side").hidden && !$("card").contains(document.activeElement)) from = document.activeElement
+  if (side !== name) $("story").replaceChildren()
+  side = name
+  if (known?.name !== name) known = null
+  learn(name)
+  story()
+  reach()
+  if (keys) $("story").focus()
+}
+function hush() {
+  const inside = $("side").contains(document.activeElement)
+  side = ""
+  $("side").hidden = true
+  show()
+  if (inside) ($("card").hidden ? from : $("card").querySelector("button"))?.focus()
+}
+function story() {
+  const box = $("story"), a = people.get(side), begun = box.children.length, tall = box.scrollHeight, low = tall - box.scrollTop - box.clientHeight < 40
+  $("side").hidden = !($("card").hidden = true)
+  const line = {name: side, sign: a && sign(a), title: a ? a.title : asked(run), enter: known?.session, alive: alive(), state: a?.state}
+  renew($("side").firstChild, line, (e, i) => opening(e, i, el("h2", "name cut", i.title), hush))
+  if (a && !known) return
+  sync(box, a ? steps() : about(), i => el("div", i.head ? "about" : "step " + i.kind), fillStep)
+  if (a && (!begun || low && box.scrollHeight > tall)) box.scrollTop = box.scrollHeight
+}
+function about() {
+  const over = {done: {head: say("result"), value: run.result}, failed: {head: say("failed"), value: run.error, raw: true}}[run.state]
+  return [{id: "asked", head: say("input"), value: run.asked}, ...over ? [{id: "result", ...over}] : []]
+}
+function steps() {
+  const times = {}, once = id => id + "'".repeat(times[id] = (times[id] ?? -1) + 1)  // two things may happen at the same moment
+  const all = known.story.map(s => ({...s, id: once(`${s.at} ${s.kind} ${s.what}`)}))
+  return [{id: "who", head: joined([side, known.model, known.folder])}, ...known.cut ? [{id: "cut", head: say("earlier", all.length)}] : [],
+    ...all.length ? all : known.calls.map((c, n) => ({id: `${n}`, head: c.task, value: c.args}))]
+}
+function fillStep(e, i) {
+  if (i.head) return e.replaceChildren(el("h3", "label", i.head), "value" in i ? data(i.value, i.raw) : "")
+  const tool = i.kind === "does" || i.kind === "tool", {given, answer} = tool || i.kind === "done" ? step(i.text) : {given: i.text}
+  const body = el("div", "long", given === "" ? "" : data(given, tool), answer ? el("div", "said quiet", "→ " + answer) : "")
+  e.replaceChildren(el("time", "", clock(i.at)), el("div", "what", say("t_" + i.kind, i.what)), i.text ? el("div", "body", body) : "")
+  if (body.scrollHeight <= body.clientHeight + 30) body.classList.remove("long")
+  else body.after(button("whole", (_, b) => { body.classList.remove("long"); b.remove() }, say("whole")))
+}
+
+// hands
+
+for (const e of document.querySelectorAll("[data-say]")) e.append(say(e.dataset.say))
+$("find").placeholder = $("find").ariaLabel = say("find")
+$("now").ariaLabel = say("see_now")
+map.ariaLabel = say("see_map")
+$("asked").onclick = e => tell("#run", !e.detail)
+$("find").oninput = paint
+$("find").onkeydown = e => {
+  const hit = e.key === "Enter" && !e.isComposing && column(run, people, time(), {find: find()}).find(i => i.what === "agent")
+  if (hit) choose(hit.id)
+}
+$("nodes").onclick = e => { const id = e.target.closest("button")?.dataset.id; if (id) choose(id === on ? "" : id, !e.detail) }
+$("nodes").onkeydown = e => {
+  const id = e.target.dataset.id, box = layout.spots.get(id)?.box
+  const to = box?.cols && {ArrowRight: 1, ArrowLeft: -1, ArrowDown: box.cols, ArrowUp: -box.cols}[e.key]
+  if (to) { e.preventDefault(); e.target.parentNode.children[box.names.indexOf(id) + to]?.focus() }
+}
+map.onclick = e => { if (on && !e.target.closest("button")) choose("") }
+map.onscroll = put
+$("views").onclick = e => {
+  if (!e.target.dataset.say) return
+  map.parentNode.className = e.target.dataset.say
+  for (const b of $("views").children) b.ariaPressed = b === e.target
+  paint()
+}
+onkeydown = e => {
+  if (e.key !== "Escape" || e.isComposing) return  // that is for the one who writes Chinese
+  if (side) hush(); else if (on) choose(""); else $("find").value = ""
+  paint()
+}
+new ResizeObserver(paint).observe(map)
+setInterval(() => { if (!document.hidden && alive()) paint() }, 5000)
+</script>
+</html>

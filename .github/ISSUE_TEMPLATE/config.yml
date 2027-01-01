@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/SaladDay/teem/discussions
+    about: How do I do this? Could it do that? Please ask here.
+  - name: Security
+    url: https://github.com/SaladDay/teem/security/advisories/new
+    about: Please report vulnerabilities in private.
