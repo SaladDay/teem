@@ -313,6 +313,8 @@ What OpenCode can do on your machine: files, shell, commands in the background, 
 
 `tools = ["read", "grep"]` allows only these. The names are in [OpenCode's permissions](https://opencode.ai/docs/permissions); `edit` also writes new files. `tools = ["*", "question"]` lets it ask a person as well.
 
+Tools of [shared objects](#shared-objects) are called from code. The agent writes a short script (OpenCode's Code Mode) in which it calls several of them, in a row or side by side, and only what the script returns goes into its conversation. A list or a dataclass arrives there as data, a `ValueError` as an exception. So an object can offer small operations, and needs no tool for every combination of them. An agent with narrowed `tools` is offered them one by one, unless `"execute"` is among these.
+
 This has a price for every agent: OpenCode's own tools and the list of your skills, the larger part if it is long, are in each of its requests, and a local MCP server runs once per agent. Leave out what a program does not need:
 
 ```python

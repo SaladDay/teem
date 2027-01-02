@@ -145,11 +145,11 @@ class Pretend(Harness):
         assert seat.folder.is_dir(), f"{seat.folder} does not exist"
         if odd := set(seat.tools) - {*OWN, "write", "*"}:
             raise ValueError(f"no such tool: {', '.join(sorted(odd))}")
-        if seat.url not in self._lists:  # remembered by address, also when the server dies: a list that changes behind it is not noticed
+        for url in {seat.url, seat.shared} - {"", *self._lists}:  # remembered by address, also when the server dies: a list that changes behind it is not noticed
             who = {"name": "pretend", "version": "1"}
-            await self._ask(seat.url, "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo=who)
-            listed = await self._ask(seat.url, "tools/list")
-            self._lists[seat.url] = {t["name"]: t for t in listed["tools"]}
+            await self._ask(url, "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo=who)
+            listed = await self._ask(url, "tools/list")
+            self._lists[url] = {t["name"]: t for t in listed["tools"]}
         await self._way()
         if not seat.session:
             past = self._before(*fork) if fork else ()
@@ -157,7 +157,7 @@ class Pretend(Harness):
             self._sessions[s.id], seat.session = s, s.id
             self._save(s)
         self._session(seat)
-        self._hands[seat.folder, seat.hand] = seat.url  # belongs to the folder: whoever comes last decides
+        self._hands[seat.folder, seat.hand] = seat.url, {**self._lists[seat.url], **self._lists.get(seat.shared, {})}  # belongs to the folder: whoever comes last decides
         self._seats[seat.session] = seat
 
     async def say(self, seat, id, text):
@@ -189,10 +189,6 @@ class Pretend(Harness):
     async def background(self, seat) -> bool:
         await self._way()
         return bool(self._behind.get(seat.session))
-
-    async def cut(self, seat):
-        await self._way()
-        return [(u["name"].removeprefix(f"{seat.hand}_"), u["input"], u["at"]) for u in self._session(seat).unanswered]
 
     # what a human or bad luck does
 
@@ -320,8 +316,8 @@ class Pretend(Harness):
         s.inbox.clear()
         self._save(s)
         seat = self._seats[s.id]
-        url = self._hands[seat.folder, seat.hand]
-        tools = {n: {} for n in (OWN if "*" in seat.tools else seat.tools)} | {f"{seat.hand}_{n}": t for n, t in self._lists[url].items()}
+        url, offered = self._hands[seat.folder, seat.hand]
+        tools = {n: {} for n in (OWN if "*" in seat.tools else seat.tools)} | {f"{seat.hand}_{n}": t for n, t in offered.items()}
         self._thinking += 1
         self.peak = max(self.peak, self._thinking)
         try:
@@ -336,7 +332,7 @@ class Pretend(Harness):
         if not calls:
             s.messages.append({"role": "assistant", "content": [{"type": "text", "text": str(said or "ok")}]})
             self._hear(s, "text", str(said or "ok"))
-            self._hear(s, "usage", {"tokens": 10, "cost": .01, "model": seat.model})
+            self._hear(s, "usage", {"tokens": 10, "cost": .01, "model": seat.model, "helper": False})
             self._save(s)
             return bool(s.inbox)
         uses = []
@@ -347,7 +343,7 @@ class Pretend(Harness):
         s.messages += [{"role": "assistant", "content": uses}, {"role": "user", "content": []}]
         self._save(s)
         await asyncio.gather(*(self._task(self._use(s, use, url, seat.hand, tools)) for use in uses))
-        self._hear(s, "usage", {"tokens": 10, "cost": .01, "model": seat.model})
+        self._hear(s, "usage", {"tokens": 10, "cost": .01, "model": seat.model, "helper": False})
         return True
 
     async def _use(self, s, use, url, hand, tools):

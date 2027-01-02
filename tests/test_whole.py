@@ -81,6 +81,8 @@ class World:
         answers = [r for r in t.all_results]
         if answers and answers[-1].startswith("Accepted"):
             return "Bye."
+        if "Pay the bill" in everything:
+            return self.pay(t, everything)
         if "Sum up the parts" in everything:
             return Call("submit_sum_up", {"result": " + ".join(re.findall(r"built \w+", everything))})
         if "Build one part" in everything:
@@ -102,6 +104,13 @@ class World:
         if "words.txt" in everything:
             return self.code(re.search(r"word: (\w+)", everything)[1], answers)
         return "What?"
+
+    def pay(self, t, everything):
+        self.seen = t
+        if told := re.findall(r"Your call of (\w+) with (.*) went through, do not repeat it. It returned:\n(\{[^}]*\})", everything):
+            return Call("submit_settle", {"result": f"{told[0][:2]} {json.loads(told[0][2])}"})
+        return Call("execute", {"code": """const {left} = await tools.teem_shared.ledger_pay({amount: 7})
+                                           if (left === 93) await tools.teem_shared.ledger_bank({})"""})
 
     def plan(self, t, everything):
         def hire(kind, name):
@@ -187,6 +196,16 @@ def test_a_human_walks_in_interrupts_and_talks(world):
     world.do(human("prompt", text="Add a window."))
     assert world.result(p) == "built slow with a window"
     assert world.rows("select json_extract(data, '$.text') from events where kind='human'") == [("Add a window.",)]
+
+
+def test_shared_objects_are_used_from_a_script_and_what_it_has_done_is_known_after_a_kill(world):
+    p = world.start("script")
+    world.until(lambda: world.rows("select 1 from events where kind='tool'"))
+    assert {n for n in world.seen.tools if "teem" in n} == {"teem_submit_settle", "teem_give_up", "teem_wait"}
+    assert "- ledger_pay(amount): Pay it. Nobody gives it back.\n" in world.seen.system and "Every payment is in here." in world.seen.system
+    p.kill()
+    p.communicate()
+    assert world.result(world.start("script")) == """('ledger_pay', '{"amount": 7}') {'payments': 1, 'left': 93}"""
 
 
 def test_planners_hire_planners(world):

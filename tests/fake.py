@@ -132,6 +132,8 @@ class FakeModel:
             if calls:
                 for i, c in enumerate(calls):
                     name = next((n for n in turn.tools if n == c.tool or n.endswith("_" + c.tool)), c.tool)
+                    if name not in turn.tools and "execute" in turn.tools:  # that of a shared object
+                        name, c = "execute", Call("", {"code": f"return await tools.teem_shared.{c.tool}({json.dumps(c.args)})"})
                     await ev("content_block_start", index=i, content_block={"type": "tool_use", "id": f"toolu_{next(self._n):08d}", "name": name, "input": {}})
                     await ev("content_block_delta", index=i, delta={"type": "input_json_delta", "partial_json": json.dumps(c.args)})
                     await ev("content_block_stop", index=i)

@@ -9,7 +9,6 @@ import sqlite3
 import subprocess
 import sys
 import textwrap
-import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -154,7 +153,7 @@ async def test_a_turn_in_order_and_an_id_said_twice(lab):
     assert seat.session
     assert await lab.ask(seat, "hello") == "heard: hello"
     assert lab.kinds(seat) == ["started", "took", "text", "usage", "silent"]
-    assert lab.heard[-2].data == {"tokens": 6, "cost": 0, "model": "fake/m"}
+    assert lab.heard[-2].data == {"tokens": 6, "cost": 0, "model": "fake/m", "helper": False}
 
     await lab.say(seat, "hello", id="msg_0001")
     await lab.say(seat, "other words", id="msg_0001")
@@ -191,9 +190,7 @@ async def test_steer_and_stop(lab):
     await lab.oc.stop(seat)
     await lab.until("stopped", seat, n)
     assert "silent" not in lab.kinds(seat, n)
-    assert [(name, args) for name, args, _ in await lab.oc.cut(seat)] == [("slow", {"s": 30})]
     assert await lab.ask(seat, "still there?") == "heard: still there?"
-    assert await lab.oc.cut(seat) == []
 
 
 async def test_a_human_is_told_from_us(lab):
@@ -330,6 +327,7 @@ async def test_a_helper(lab):
     assert f"M={lab.mark}/worker-1" in json.dumps(lab.model.turns[-1].messages)
     names = [h.data["name"] for h in lab.heard[n:] if h.kind == "tool" and h.session == seat.session]
     assert names == ["subagent", "shell"]
+    assert {h.data["helper"] for h in lab.heard if h.kind == "usage"} == {True, False}
     assert sum(h.data["tokens"] for h in lab.heard if h.kind == "usage" and h.session == seat.session) == 6 * len(lab.model.turns)
     await lab.say(seat, "CALL subagent " + json.dumps({"agent": "general", "description": "x", "prompt": shell("sleep 100")}))
     end = await lab.until("silent", seat, len(lab.heard) - 1)
@@ -457,7 +455,6 @@ async def test_nobody_can_be_first_on_the_port(lab):
 async def test_the_server_dies(lab):
     seat = await lab.enter()
     await lab.ask(seat, "hello")
-    began = time.time()
     await lab.say(seat, 'CALL slow {"s": 60}')
     while not lab.hands.calls:
         await asyncio.sleep(.05)
@@ -467,8 +464,6 @@ async def test_the_server_dies(lab):
     with pytest.raises(HarnessError, match="has to enter"):
         await lab.oc.say(seat, "msg_9999", "too early")
     await lab.oc.enter(seat)
-    (name, args, at), = await lab.oc.cut(seat)
-    assert (name, args) == ("slow", {"s": 60}) and abs(at - began) < 10
     assert "did add" in await lab.ask(seat, "go on\nCALL add {}")
     assert (await lab.ask(seat, shell("echo $TEEM_MARK"))).endswith(f"{lab.mark}/worker-1\n")
 
@@ -523,7 +518,6 @@ async def test_an_earlier_life_is_ended(tmp_path, monkeypatch):
             assert not set(old) & set(marked(lab.mark))
             seat = await lab.enter(session=session)
             assert seat.session == session
-            assert [name for name, _, _ in await lab.oc.cut(seat)] == ["shell"]
             await lab.ask(seat, "go on")
             assert len(lab.model.turns[-1].users) == 2
 

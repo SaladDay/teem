@@ -118,5 +118,6 @@ Proposals that were decided with these principles. For a similar question, look 
 | a shared folder, a team wiki | example | 1, 5. Give agents the same `folder`, or wrap a folder in a shared object |
 | ask a copy of an agent that is at work | core | 1. It takes a copy of a conversation in progress, which no program can make. `knows=` was widened, no name was added |
 | tell the original what its copy has said | example | 2, 6. The program decides whether that is worth the room in its context |
+| one Teem tool from which an agent calls all others, by code | no | 1. OpenCode has a Code Mode, and the tools of shared objects are offered in it |
 | an event bus, `@on("...")` callbacks | no | 2, 8. The same as `joined`, `left` and `ended`, and the flow would depend on timing |
 | scheduling across machines | no | out of scope |

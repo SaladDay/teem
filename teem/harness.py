@@ -32,9 +32,10 @@ class Seat:
     tools: list[str]  # the harness's own tools by its own names, ["*"] = all. Never questions
     skills: list[Path]
     rules: dict[str, str]  # texts the agent must always keep in mind; they survive compaction. The names are made of a-z 0-9 . _ -
-    hand: str  # name of its MCP entry
+    hand: str  # name of the MCP entry with what it always needs: to deliver, to wait
     url: str  # and the address
     session: str = ""  # filled in by enter()
+    shared: str = ""  # the address of the tools of shared objects, if it has some. Their entry is <hand>_shared
 
 
 @dataclass
@@ -76,9 +77,6 @@ class Harness:
 
     async def background(self, seat: Seat) -> bool:
         "Does a command or a helper that a silent agent has started still run? Its end wakes the agent."
-
-    async def cut(self, seat: Seat) -> list[tuple[str, dict, float]]:
-        "Tool calls at the end of the history that never got an answer: name without the hand, arguments, time."
 
     def door(self, home: Path, session: str, live: bool) -> tuple[list[str], dict[str, str]]:
         "Command and variables to walk into a session from a terminal, from another process. Also when the run is no longer alive."
@@ -198,9 +196,10 @@ class OpenCode(Harness):
         async with self._locks[folder]:
             if not Path(folder, ".git").exists():  # otherwise git and ignore rules of the folders above reach the agent
                 await asyncio.to_thread(subprocess.run, ["git", "init", "-q", folder], check=True, capture_output=True)
-            await self._api("PUT", f"/experimental/mcp/{seat.hand}", {"config": {
-                "type": "remote", "url": seat.url, "oauth": False, "codemode": False,
-                "timeout": {"startup": 120_000, "catalog": 120_000, "execution": WEEK}}}, **_at(folder))
+            for hand, url in _hands(seat).items():  # shared objects are used from code, so what is only looked through stays out of the conversation
+                await self._api("PUT", f"/experimental/mcp/{hand}", {"config": {
+                    "type": "remote", "url": url, "oauth": False, "codemode": url == seat.shared,
+                    "timeout": {"startup": 120_000, "catalog": 120_000, "execution": WEEK}}}, **_at(folder))
             await self._equipped(seat, folder, skills)
 
         settings = {"title": seat.name, "permissions": await self._permissions(seat, folder, skills), "metadata": {"teem": seat.name}}
@@ -263,12 +262,6 @@ class OpenCode(Harness):
     async def background(self, seat):
         return bool(await self._jobs(seat))
 
-    async def cut(self, seat):
-        last = (await self._api("GET", f"/session/{seat.session}/message", type="assistant", order="desc", limit="1"))["data"]
-        return [(c["name"].removeprefix(seat.hand + "_"), c["state"]["input"], c["time"]["created"] / 1000)
-                for m in last for c in m["content"] if c["type"] == "tool"
-                and (c["state"]["status"] == "running" or c["state"].get("error", {}).get("type") == "aborted")]
-
     # Bringing an agent in
 
     def _seated(self, seat: Seat):
@@ -291,15 +284,16 @@ class OpenCode(Harness):
         for _ in range(60):
             self._bells[folder].clear()
             servers = {s["name"]: s["status"] for s in (await self._api("GET", "/mcp", **_at(folder)))["data"]}
-            status = servers.get(seat.hand, {"status": "failed", "error": "the server was started again"})
-            if status["status"] == "failed":  # saying the same address again would not try it again
-                await self._api("DELETE", f"/experimental/mcp/{seat.hand}", **_at(folder))
-                raise HarnessError(f"OpenCode cannot reach the tools of {seat.name}: {status['error']}")
+            ours = {hand: servers.get(hand, {"status": "failed", "error": "the server was started again"}) for hand in _hands(seat)}
+            for hand, status in ours.items():
+                if status["status"] == "failed":  # saying the same address again would not try it again
+                    await self._api("DELETE", f"/experimental/mcp/{hand}", **_at(folder))
+                    raise HarnessError(f"OpenCode cannot reach the tools of {seat.name}: {status['error']}")
             missing = set(skills)
             if skills:
                 missing -= {s["id"] for s in (await self._api("GET", "/skill", **_at(folder)))["data"]}
             late = any(s["status"] == "pending" for s in servers.values()) and time.monotonic() < since + 20  # an MCP server of the user that hangs
-            if status["status"] == "connected" and not missing and not late and (await self._api("GET", "/plugin", **_at(folder)))["data"]:
+            if all(s["status"] == "connected" for s in ours.values()) and not missing and not late and (await self._api("GET", "/plugin", **_at(folder)))["data"]:
                 return
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(1):
@@ -542,7 +536,8 @@ class OpenCode(Harness):
             case "usage.updated":
                 tokens, cost = _spent(d)
                 before, self._spent[s] = self._spent.get(s, (tokens, cost)), (tokens, cost)
-                self._heard(Heard(agent, "usage", {"tokens": tokens - before[0], "cost": cost - before[1], "model": self._models.get(agent, "")}))
+                self._heard(Heard(agent, "usage", {
+                    "tokens": tokens - before[0], "cost": cost - before[1], "model": self._models.get(agent, ""), "helper": agent != s}))
 
 
 def _door(home: Path) -> dict[str, str]:
@@ -550,6 +545,11 @@ def _door(home: Path) -> dict[str, str]:
         return json.loads((home / "door.json").read_text())
     except FileNotFoundError:
         raise HarnessError("OpenCode has never run here") from None
+
+
+def _hands(seat: Seat) -> dict[str, str]:
+    "The MCP entries of an agent."
+    return {seat.hand: seat.url, **({f"{seat.hand}_shared": seat.shared} if seat.shared else {})}
 
 
 def _at(folder: str) -> dict[str, str]:

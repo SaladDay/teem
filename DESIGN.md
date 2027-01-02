@@ -138,7 +138,11 @@ job is one whose owner has not heard. Closing a call stops its jobs, without `en
 ## Tools of every agent
 
 `submit_<task>` for each task of the class, `give_up(reason)`, `wait(reason)`, `ask(question)` with `"question"` in `tools`, and those of its objects, `<class>_<method>`. The model
-sees `<hand>_<tool>`; the hand is `teem`, or `teem_<6 of a digest of its tools>` for agents with a shared folder, because OpenCode keeps tool servers per folder.
+sees the first four as `<hand>_<tool>`; the hand is `teem`, or `teem_<6 of a digest of its tools>` for agents with a shared folder, because OpenCode keeps tool servers per folder.
+The others are at an address of their own, `Seat.shared`, and OpenCode offers them in its Code Mode, as `tools.<hand>_shared.<tool>`: the model writes a script that calls them, and sees only
+what that returns. So that it knows of them, each has a line in the system prompt. If `execute` is denied, as it is with narrowed `tools`, OpenCode lists them one by one.
+
+Who is taken up again hears of every call of these that was carried out in a step that did not come to its end (`went_through`), with the answer. A script that was cut has lost what it had got.
 
 ## Harness
 
@@ -156,7 +160,7 @@ What a harness tells (`Heard`):
 | `tool`, `tool_done` | `{"name", "input"}`, `{"name", "error"}` of the harness's own tools |
 | `text` | what the agent said |
 | `retry` | an error after which the harness itself tries again |
-| `usage` | `{"tokens", "cost", "model"}`: used since the last one, helpers included, without what came from the cache; the model that answers |
+| `usage` | `{"tokens", "cost", "model", "helper"}`: used since the last one, without what came from the cache, at the end of each step; the model that answers; was it a helper of the agent? |
 | `shortened` | a summary has replaced the older part of the history |
 | `lost` | without a session: the server died and runs again, nobody is seated. With one: this conversation was deleted |
 | `broken` | the error. Nothing will be heard any more, the run ends |

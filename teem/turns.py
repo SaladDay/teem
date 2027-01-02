@@ -39,7 +39,7 @@ If you can go on without it, do. If your task cannot be done, call {hand}_give_u
 YOU = """You are {name}.{who}
 
 You are one of several agents that work at the same time, each in a conversation of its own. Nobody reads what you write here. What counts is what you submit;
-others learn only that, and what you say through the tools whose names start with {hand}_.
+others learn only that, and what you put into what you share with them.
 Your folder is {folder}. Keep your files there.
 Never sleep or poll to wait for somebody: call {hand}_wait and end your turn, you will be woken when there is news."""
 
@@ -249,19 +249,21 @@ class Turns:
     async def sit(self, p: Person, c: Call):
         agent = c.agent
         p.harness = await self.run.use(agent.harness)
-        tools = [_offer(name, fn) for name, (fn, _) in c.hands.items()]
-        kind = digest(tools)
-        self.run.server.sets[kind] = tools
+        own, shared = ([_offer(name, fn) for name, (fn, owner) in c.hands.items() if bool(owner) is theirs] for theirs in (False, True))
+        index = "\n".join(f"- {t['name']}({', '.join(t['inputSchema']['properties'])}): {t['description'].partition(chr(10))[0]}" for t in shared)
+        hand = f"teem_{digest([own, shared])[:6]}" if agent.folder else "teem"  # OpenCode keeps tool servers per folder
         role = agent._given["role"]
         who = (f" {inspect.cleandoc(type(agent).__doc__)}" if type(agent).__doc__ else "") + (f"\nYour role: {role}" if role else "")
-        rules = {"you": YOU.format(name=p.name, who=who, hand=_hand(c, kind), folder=p.folder)}
+        rules = {"you": YOU.format(name=p.name, who=who, hand=hand, folder=p.folder)}
         if principles := self.run.rows.rules(agent, c.scope):
             rules["principles"] = "Rules that always hold:\n" + "\n".join(f"- {r.text}" for r in principles)
         for s in c.uses:
             if type(s).__doc__:
-                rules[type(s).__name__.lower()] = f"# {_hand(c, kind)}_{type(s).__name__.lower()}\n{inspect.cleandoc(type(s).__doc__)}"
+                name = type(s).__name__.lower()
+                rules[name] = f"# {name}\nYou share this with others. Its tools are called {name}_...\n{inspect.cleandoc(type(s).__doc__)}"
         p.seat = Seat(name=p.name, folder=p.folder, model=agent.model, tools=[t for t in agent.tools if t != "question"],
-                      skills=[Path(s) for s in agent.skills], rules=rules, hand=_hand(c, kind), url=f"{self.run.server.url}/{kind}", session=p.session)
+                      skills=[Path(s) for s in agent.skills], rules=rules, hand=hand, url=self.run.server.offer(own), session=p.session,
+                      shared=self.run.server.offer(shared, index) if shared else "")
         fork = await self.past(p.fork) if p.fork and not p.session else None
         await p.harness.enter(p.seat, fork)
         if fork and (later := await self.past(p.fork)) != fork:  # the other one has gone on to his next task while his conversation was copied
@@ -303,7 +305,7 @@ class Turns:
                 if text := await self.hook(s, "joined", Who(p.name), c.id, note):
                     texts.append(text)
         begun = self.store.one("select 1 from messages where call=? and state='sent'", c.id)
-        went = await self.went_through(p) if begun else []
+        went = self.went_through(p) if begun else []
         if not c.live:  # closed or cancelled in the meantime
             return
         if not self.store.one("select 1 from messages where call=? and kind='opening' and (state='sent' or agent=?)", c.id, p.name):
@@ -324,16 +326,11 @@ class Turns:
             self.put(p.name, c.id, "again", "\n\n".join([GO_ON, *went, *texts]))
         c.ready = True
 
-    async def went_through(self, p: Person) -> list[str]:
-        "Tools that were carried out although the agent never got the answer."
-        out = []
-        for name, args, at in await p.harness.cut(p.seat):
-            for e in self.store.all("select data from events where agent=? and kind='tool' and at>=? order by id desc", p.name, at):
-                d = json.loads(e["data"])
-                if d["name"] == name and d["args"] == args:
-                    out.append(f"Your call of {p.seat.hand}_{name} with {dumps(args)} went through, do not repeat it. It returned:\n{d['result']}")
-                    break
-        return out
+    def went_through(self, p: Person) -> list[str]:
+        "Tools that were carried out in a step that did not come to its end: the model has not got what they returned, or only a script of it that was cut."
+        return [f"Your call of {d['name']} with {dumps(d['args'])} went through, do not repeat it. It returned:\n{d['result']}" for e in self.store.all(
+            """select data from events where agent=?1 and kind='tool' and id>(select coalesce(max(id), 0) from events
+               where agent=?1 and kind='spent' and not json_extract(data, '$.helper')) order by id""", p.name) for d in [json.loads(e["data"])]]
 
     async def say(self, p: Person, c: Call, news: list):
         if not p.busy and all(m["state"] == "saying" for m in news):  # an id heard before wakes nobody
@@ -525,7 +522,7 @@ class Turns:
         elif h.kind == "usage":
             self.store.db.execute("update agents set tokens=tokens+?, cost=cost+?, model=coalesce(nullif(?, ''), model), heard=? where name=?",
                                   (d["tokens"], d["cost"], d["model"], time.time(), p.name))
-            self.store.event("spent", p.name, tokens=d["tokens"])
+            self.store.event("spent", p.name, tokens=d["tokens"], helper=d["helper"])
         elif h.kind == "retry":
             self.store.event("retry", p.name, note=d)
         elif h.kind == "text":
@@ -745,10 +742,6 @@ class Turns:
         self.store.event("asks", p.name, note=question)
         self.state(p, "asking")
         return "The human has been told. Repeat your question as your last words, for whoever comes in, and end your turn. The answer will be the next thing you hear."
-
-
-def _hand(c: Call, kind: str) -> str:
-    return f"teem_{kind[:6]}" if c.agent.folder else "teem"
 
 
 def _offer(name: str, fn) -> dict:
