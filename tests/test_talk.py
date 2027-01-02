@@ -1,11 +1,13 @@
 "What is said to agents, by each other, by the program and by humans."
 import asyncio
+import json
 import re
+from dataclasses import dataclass
 
 import pytest
-from pretend import Call, Pretend, go, rows, settled, state, submit, until
+from pretend import Call, Pretend, go, rows, seen, settled, state, submit, until
 
-from teem import Agent, File, Principle, Shared, scope, task, tell, tool
+from teem import Agent, File, Principle, Shared, Who, caller, scope, task, tell, tool
 
 h = Pretend("test_talk")
 
@@ -294,6 +296,54 @@ def test_a_human_word_in_between_does_not_disturb(tmp_path):
 
     assert go(flow(), tmp_path) == "done"
     settled(tmp_path)
+
+
+@dataclass
+class Card:
+    job: str
+    boss: Who
+
+
+class Desk(Shared):
+    "Who works for whom."
+
+    @tool
+    def card(self, job: str) -> Card:
+        "Yours."
+        return Card(job, caller())
+
+    @tool
+    def boss(self, card: Card) -> str:
+        "Whose card it is, and where that one works."
+        return f"{card.boss} in {card.boss.folder.name}"
+
+
+class Clerk(Agent):
+    harness = h
+    uses = [Desk]
+
+    @task
+    async def check(self, card: Card) -> Card:
+        "Is it right?"
+
+
+def test_who_it_was_can_stand_in_a_record(tmp_path):
+    @h.plays
+    def brain(t):
+        if "Accepted" in "".join(t.results):
+            return "ok"
+        if not t.results:
+            return Call("desk_card", {"job": "sums"})
+        card = json.loads(t.all_results[0])
+        return submit("check", card) if len(t.all_results) > 1 else Call("desk_boss", {"card": card})
+
+    async def flow():
+        with scope(Desk()):
+            return await Clerk().check(Card("sums", Who("flow")))
+    for _ in range(2):  # and out of the record
+        out = go(flow(), tmp_path)
+        assert out == Card("sums", "clerk-1") and type(out.boss) is Who
+    assert "clerk-1 in clerk-1" in seen(tmp_path)["clerk-1"][0].all_results
 
 
 def test_in_a_shared_folder_each_class_keeps_its_own_tools(tmp_path):

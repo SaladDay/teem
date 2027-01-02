@@ -29,6 +29,10 @@ class Who(str):
         from .now import running
         return running().turns.person(self).inputs
 
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source, handler):
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+
 
 class File:
     """A file by its content. `File(path)` takes in a file from disk; it can be moved or changed afterwards.

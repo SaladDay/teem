@@ -10,5 +10,6 @@ First public version.
 - `Worker(role="...")` says who this one is, besides the docstring of the class.
 - `examples/hire.py`: whoever hires fills in name, role, boundary, goal and stop.
 - Agents call the tools of shared objects from code, in OpenCode's Code Mode: several in one script, and only what it returns goes into the conversation.
+- A record that an agent gets or gives can have a `Who` in it. Before, this ended the run.
 - In the picture a line runs from one to another when something is said.
 - Runs made before this cannot be opened any more.
