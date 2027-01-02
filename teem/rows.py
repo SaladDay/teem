@@ -163,7 +163,7 @@ class Rows:
         b, step, stored = self.branch(), now.STEP.get(), task.spec.store(given)
         count = dict(agent._given)
         if agent._knows:
-            count["knows"] = self.known_by(agent)[0]
+            count["knows"] = self.known_by(agent, b)[0]
         key = digest([task.digest, stored, {k: [x.text if isinstance(x, Principle) else getattr(x, "__name__", str(x)) for x in v]
                                             if isinstance(v, list) else str(v) for k, v in count.items()}, [s._id for s in uses],
                       [r.text for sc in (around.chain() if around else []) for r in sc.principles if not r.check]])
@@ -196,13 +196,14 @@ class Rows:
         self.taken.add(id)
         return self.store.one("select * from calls where id=?", id)
 
-    def known_by(self, agent: Agent) -> tuple[str, int]:
-        "What another one had done when this one was made to know it, and the call up to which that is."
-        name, row = agent._knows
-        done = self.store.one("""select id, born from calls where state in ('done', 'gaveup') and agent!='' and (id=? or ? is null and agent=?)
-            order by id desc""", row, row, name)
+    def known_by(self, agent: Agent, b: now.Branch) -> tuple[str, int]:
+        """What another one had done when this one was made to know it, and the call up to which that is. Outside of the flow also the one it is at:
+        how far it has got with that depends on the time, so the flow would not find the same again."""
+        (name, row), flow = agent._knows, b.root == "flow"
+        done = self.store.one("""select id, born from calls where agent!='' and (id=? or ? is null and agent=?) and (state in ('done', 'gaveup')
+            or state='open' and not ? and exists (select 1 from messages where call=calls.id and kind='opening' and state='sent')) order by id desc""", row, row, name, flow)
         if not done:
-            raise RuntimeError(f"{type(agent).__name__}(knows=...) takes somebody who has done a task")
+            raise RuntimeError(f"{type(agent).__name__}(knows=...) takes somebody who has {'done' if flow else 'begun'} a task" + (f", and {name} has not" if name else ""))
         return f"{row} {done['born']}" if row else name, done["id"]
 
     def waits(self, agent: str, root: str) -> bool:
@@ -225,7 +226,7 @@ class Rows:
                 return agent.name
             fork = [went_on["session"], went_on["id"]]  # its session has another future already
         elif agent._knows:
-            fork = [self.known_by(agent)[1]]
+            fork = [self.known_by(agent, b)[1]]
         kind = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", type(agent).__name__).lower()
         n = 1 + self.store.one("select count(*) c from agents where cls=?", type(agent).__name__)["c"]
         while self.store.one("select 1 from agents where name=?", f"{kind}-{n}"):

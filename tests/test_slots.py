@@ -72,6 +72,42 @@ def test_async_tools_and_checks_give_the_slot_to_others(tmp_path):
     settled(tmp_path)
 
 
+class Desk(Shared):
+    "Somebody to ask."
+
+    @tool
+    async def ask(self, what: str) -> str:
+        "Somebody new answers."
+        return await Worker().build(what)
+
+
+class Asker(Worker):
+    uses = [Desk]
+
+
+def test_whom_a_tool_waits_for_does_not_stand_in_the_line(tmp_path):
+    order = []
+
+    @h.plays
+    async def brain(t):
+        await asyncio.sleep(.02)
+        if not t.all_results:
+            order.append(t.name)
+        if "ask" in t.heard and not t.all_results:
+            return Call("desk_ask", {"what": "quick"})
+        return "ok" if "Accepted" in "".join(t.results) else submit("build", "done")
+
+    async def flow():
+        with scope(Desk()):
+            asker = asyncio.create_task(Asker().build("ask"))
+            await until(lambda: h.working == ["asker-1"])
+            await gather(asker, *(Worker().build(f"{i}") for i in range(5)))
+
+    go(flow(), tmp_path, at_once=1)
+    assert order.index("worker-6") == 2 and len(order) == 7  # one was let in when the asker gave up his slot
+    settled(tmp_path)
+
+
 def test_waiting_gives_the_slot_to_others(tmp_path):
     @h.plays
     def brain(t):

@@ -5,6 +5,7 @@ after a kill. The tools of the run are really called, over HTTP.
 """
 import asyncio
 import contextvars
+import copy
 import inspect
 import json
 import os
@@ -241,12 +242,13 @@ class Pretend(Harness):
 
     def _before(self, session, id):
         old = self._sessions[session]
+        messages = copy.deepcopy(old.messages)  # the other one may be in the middle of a tool
         if not id:
-            return list(old.messages), [], [], old.uses
+            return messages, [], [], old.uses
         if id not in old.seen:
             raise HarnessError(f"there is no message {id} in {session}")
-        upto = next((i for i, m in enumerate(old.messages) if m.get("id") == id), len(old.messages))
-        return old.messages[:upto], [], [], old.uses
+        upto = next((i for i, m in enumerate(messages) if m.get("id") == id), len(messages))
+        return messages[:upto], [], [], old.uses
 
     async def _way(self):
         "To the server or back."

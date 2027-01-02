@@ -2,7 +2,7 @@
 
 How to write your own program, after the first one in the [README](../README.md). All names come from `teem` or from Python itself. [中文](guide.zh.md)
 
-[Agents](#agents) · [The flow](#the-flow) · [Stop, go on, change](#stop-go-on-change) · [Shared objects](#shared-objects) · [Agents that lead](#agents-that-lead) · [Rules that are checked](#rules-that-are-checked) · [Files](#files) · [What agents can do](#what-agents-can-do) · [Looking and talking](#looking-and-talking) · [Patterns](#patterns) · [Limits](#limits)
+[Agents](#agents) · [The flow](#the-flow) · [Stop, go on, change](#stop-go-on-change) · [Shared objects](#shared-objects) · [Asking somebody who is at work](#asking-somebody-who-is-at-work) · [Agents that lead](#agents-that-lead) · [Rules that are checked](#rules-that-are-checked) · [Files](#files) · [What agents can do](#what-agents-can-do) · [Looking and talking](#looking-and-talking) · [Patterns](#patterns) · [Limits](#limits)
 
 ## Agents
 
@@ -151,6 +151,54 @@ In the flow, too, use only the `@tool` methods: their answers are kept. An attri
 
 `shown(self)` returns what the [page](#looking-and-talking) shows of the object, in place of its longest list: a list of entries, or a dict with a key for each. In an entry it recognizes `state`, the names of agents, and the keys of other entries.
 
+## Asking somebody who is at work
+
+What you say with `tell` is heard at the next step. For an answer at once, ask a copy: in a tool, `knows=` also takes an agent that is at work, or its name.
+
+```python
+class Colleagues(Shared):
+    """Those who work here. To learn what somebody knows, look up who it is, then ask."""
+
+    def __init__(self):
+        self.here = {}
+
+    def joined(self, who):
+        self.here[who] = who.inputs
+
+    def left(self, who):
+        self.here.pop(who, None)
+
+    @tool
+    def find(self) -> dict[str, dict]:
+        """Who is at work now, and on what."""
+        return self.here
+
+    @tool
+    async def ask(self, name: str, question: str) -> str:
+        """Ask a colleague. You get an answer at once, also if they are busy."""
+        answer = await Expert(knows=name).answer(question)
+        tell(name, f"{caller()} has asked your copy: {question}\nIt said: {answer}")
+        return answer
+
+
+class Expert(Agent):
+    uses = [Colleagues]
+
+    @task
+    async def study(self, part: str) -> str:
+        """Study this part. Where it touches the work of others, ask them."""
+
+    @task
+    async def answer(self, question: str) -> str:
+        """Answer from what you know already, and do not go on with the work. If you do not know, say so."""
+```
+
+The copy knows all that the other one knew at that moment. The other one goes on undisturbed and does not notice, so the tool above tells it. Every message takes room in its context: leave it out if there is nothing in it that it has to know.
+
+Take the same class for the copy. Then its tools and system prompt are the same too, and the provider's cache still holds; otherwise the whole conversation is read anew. When there are more agents than slots, a copy that a tool waits for is the first in the line.
+
+An agent that has not begun a task cannot be asked, and the tool fails. In the flow, `knows=` takes only somebody who has done a task: how much a copy of one at work knows depends on the moment, and the next run would not find the same again.
+
 ## Agents that lead
 
 `start()` in a tool lets somebody work while the caller goes on. When it is over, the caller is told the result.
@@ -290,6 +338,7 @@ Most ways of working together are a few lines of your own. The simplest ones are
 | At most four of a kind | `four = asyncio.Semaphore(4)` once, then `async with four:` around each call |
 | Vote | `Counter(await gather(*(Voter().choose(question) for _ in range(5)))).most_common(1)` |
 | Hand over with the whole conversation | `await Billing(knows=desk).solve()` |
+| Shared material, a team wiki | a shared object whose `joined` returns the absolute path of a folder; everybody reads and writes the files there |
 | A stronger model for the next task | `worker.model = "provider/larger-model"` |
 | Write, review, revise | [review.py](../examples/review.py) |
 | Research on the web, every claim checked | [report.py](../examples/report.py) |

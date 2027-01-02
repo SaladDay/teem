@@ -49,6 +49,7 @@ class Call:
 
     def __init__(self, row, agent: Agent, task: Task, args: dict, uses: list[Shared], where: "scope | None"):
         self.id, self.agent, self.task, self.args, self.uses, self.scope = row["id"], agent, task, args, uses, where
+        self.awaited = row["root"].startswith("tool:")  # an agent at work cannot go on without it
         self.born = None  # when its work was new to others. 0: not yet, the flow has gone on without it
         self.refused = 0  # how often the checks have said no
         self.live = self.paused = self.ready = False
@@ -111,7 +112,7 @@ class Slots:
     def want(self, p: Person):
         if not p.wants and not p.slot.is_set():
             p.wants = True
-            heapq.heappush(self._line, (p.call.id, p))
+            heapq.heappush(self._line, (not p.call.awaited, p.call.id, p))
             self._deal()
 
     def _deal(self):
@@ -278,7 +279,7 @@ class Turns:
             return tuple(fork)
         name, session, root = self.store.one("select a.name, a.session, c.root from calls c join agents a on a.name=c.agent where c.id=?", fork[0])
         p = self.people.get(name)
-        while p and p.busy and p.call.id == fork[0]:  # its last words
+        while p and p.busy and p.call.id == fork[0] and not p.call.live:  # its last words
             await asyncio.sleep(.05)
         after = self.store.one("""select m.id from messages m join calls c on c.id=m.call and (c.root=? or c.state='open')
             where m.agent=? and m.kind='opening' and m.state!='new' and n>(select max(n) from messages where call=? and kind='opening') order by n limit 1""", root, name, fork[0])

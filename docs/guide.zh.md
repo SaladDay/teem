@@ -2,7 +2,7 @@
 
 怎么写自己的程序，从 [README](../README.zh.md) 里那个程序往下讲。用到的名字除了 Python 自带的，都从 `teem` 导入。[English](guide.md)
 
-[智能体](#智能体) · [流程](#流程) · [停下、接着跑、改程序](#停下接着跑改程序) · [共用对象](#共用对象) · [带队的智能体](#带队的智能体) · [能检查的规矩](#能检查的规矩) · [文件](#文件) · [智能体能做什么](#智能体能做什么) · [查看和对话](#查看和对话) · [常见的写法](#常见的写法) · [边界](#边界)
+[智能体](#智能体) · [流程](#流程) · [停下、接着跑、改程序](#停下接着跑改程序) · [共用对象](#共用对象) · [问正在干活的智能体](#问正在干活的智能体) · [带队的智能体](#带队的智能体) · [能检查的规矩](#能检查的规矩) · [文件](#文件) · [智能体能做什么](#智能体能做什么) · [查看和对话](#查看和对话) · [常见的写法](#常见的写法) · [边界](#边界)
 
 ## 智能体
 
@@ -151,6 +151,54 @@ with scope(glossary := Glossary("法语"), principles=["句子要短。"]):
 
 [网页](#查看和对话)上默认显示对象里最长的那个列表。想显示别的，就定义 `shown(self)`，返回一个列表，或者一个每项各有名字的字典。每一项里的 `state`、智能体的名字、别的项的名字，网页都认得。
 
+## 问正在干活的智能体
+
+用 `tell` 说话，对方走到下一步才会听到。想马上得到回答，就问它的副本：在工具里，`knows=` 可以接正在干活的智能体，写名字也行。
+
+```python
+class Colleagues(Shared):
+    """一起工作的人。想知道别人手里的情况，先查是谁，再去问。"""
+
+    def __init__(self):
+        self.here = {}
+
+    def joined(self, who):
+        self.here[who] = who.inputs
+
+    def left(self, who):
+        self.here.pop(who, None)
+
+    @tool
+    def find(self) -> dict[str, dict]:
+        """现在谁在工作，各自负责什么。"""
+        return self.here
+
+    @tool
+    async def ask(self, name: str, question: str) -> str:
+        """问一个同事。对方在忙，也会马上有回答。"""
+        answer = await Expert(knows=name).answer(question)
+        tell(name, f"{caller()} 问过你的副本：{question}\n副本回答：{answer}")
+        return answer
+
+
+class Expert(Agent):
+    uses = [Colleagues]
+
+    @task
+    async def study(self, part: str) -> str:
+        """研究这一部分。和别人有关的地方，去问他们。"""
+
+    @task
+    async def answer(self, question: str) -> str:
+        """只根据你已经知道的回答，不要接着做原来的事。不知道就直说。"""
+```
+
+副本知道本人到这一刻为止的一切。本人手里的事不受影响，也不知道有人问过，所以上面用 `tell` 告诉它。每条消息都占用它的上下文，没有它需要知道的内容，就不用说。
+
+副本和本人用同一个类，工具和系统提示就完全一样，模型服务商的缓存才用得上，不然整段对话要重新读一遍。智能体太多、要排队的时候，工具在等的副本排在最前面。
+
+还没开始做任务的智能体没什么可问，工具会报错。在流程里，`knows=` 只接做完过任务的智能体：副本知道多少取决于问的时机，重跑时对不上。
+
 ## 带队的智能体
 
 在工具里调用 `start()`，就能让别人去做事，派活的继续往下走。做完以后，派活的会收到结果。
@@ -290,6 +338,7 @@ teem -r .teem/tides show writer-1   # 看更早的一次运行
 | 某一种最多同时四个 | 先建一个 `four = asyncio.Semaphore(4)`，再在每次调用外面加 `async with four:` |
 | 投票 | `Counter(await gather(*(Voter().choose(question) for _ in range(5)))).most_common(1)` |
 | 带着整段对话转交给别人 | `await Billing(knows=desk).solve()` |
+| 共用资料、团队 Wiki | 一个共用对象，`joined` 返回那个目录的绝对路径，大家直接读写里面的文件 |
 | 下一个任务换更强的模型 | `worker.model = "provider/larger-model"` |
 | 写、审、改 | [review.py](../examples/review.py) |
 | 上网查资料，每条说法都核对 | [report.py](../examples/report.py) |

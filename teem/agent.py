@@ -148,8 +148,9 @@ class Agent:
         everybody.add(a := object.__new__(cls))
         return a
 
-    def __init__(self, *, knows: "Agent | None" = None, **settings):
-        "`knows`: it begins with the conversation another one has had so far, but is somebody else from now on, with a folder of its own."
+    def __init__(self, *, knows: "Agent | str | None" = None, **settings):
+        """`knows`: it begins with the conversation another one has had so far, but is somebody else from now on, with a folder of its own.
+        A tool may give the name of that one, and may take somebody who is at work."""
         for k, v in settings.items():
             if k not in _ADDS + _SETS:
                 raise TypeError(f"{type(self).__name__} has no setting {k!r}{_near(k) or '.'} Inputs go into the task: {type(self).__name__}().task(...)")
@@ -157,7 +158,9 @@ class Agent:
         _check(self)
         self._given = settings
         self._row: int | None = None  # row of the last call
-        self._knows = knows and (knows.name, None if now.STEP.get() else knows._row)  # a tool means all it has done, whoever has asked for it
+        if isinstance(knows, str) and not now.STEP.get():
+            raise TypeError(f"{type(self).__name__}(knows=...) takes an agent. Only a tool may give a name")
+        self._knows = knows and (getattr(knows, "name", knows), None if now.STEP.get() else knows._row)  # a tool means all it has done, whoever has asked for it
 
     def __getstate__(self):
         "One that is kept in a Shared object stays the same one. How far the flow has got with it is not kept: a restart begins with its first line."

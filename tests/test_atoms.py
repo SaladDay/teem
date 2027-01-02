@@ -469,6 +469,68 @@ def test_who_knows_another_one_is_somebody_else_when_that_one_is(tmp_path, asked
     assert "window, smaller" in go(flow(), tmp_path)
 
 
+class Desk(Shared):
+    "Where colleagues find each other."
+
+    def __init__(self):
+        self._over = asyncio.Event()
+
+    @tool
+    async def work(self):
+        "Takes long."
+        await self._over.wait()
+
+    @tool
+    async def ask(self, name: str, question: str) -> str:
+        "A copy of a colleague answers, also while the colleague is at work."
+        said = await Colleague(knows=name).answer(question)
+        self._over.set()
+        return said
+
+
+class Colleague(Worker):
+    uses = [Desk]
+
+    @task
+    async def answer(self, question: str) -> str:
+        "Say what you know about it."
+
+
+def test_a_tool_can_ask_a_copy_of_somebody_who_is_at_work(tmp_path):
+    @h.plays
+    def brain(t):
+        if "Accepted" in "".join(t.results):
+            return "ok"
+        if "question: " in t.said:
+            return submit("answer", f"{t.name} knows of {re.findall('part: (.*)', t.heard)}")
+        if "part: a blue door" in t.heard:
+            return submit("build", f"{t.all_results}, asked: {'question' in t.heard}") if t.results else Call("desk_work")
+        return submit("build", t.results[-1]) if t.results else Call("desk_ask", {"name": "colleague-1", "question": "which colour?"})
+
+    async def flow():
+        with scope(Desk()):
+            ann = asyncio.create_task(Colleague().build("a blue door"))
+            await until(lambda: h.count("took", "colleague-1"))
+            return await Colleague().build("the wall around it"), await ann
+    assert go(flow(), tmp_path) == ("colleague-3 knows of ['a blue door']", "['Done.'], asked: False")
+    told, = rows(tmp_path, "select text from messages where agent='colleague-3' and kind='opening'")
+    assert "work of somebody else" in told["text"]
+    assert go(flow(), tmp_path)[0].startswith("colleague-3") and h.count("started") == 3
+    settled(tmp_path)
+
+
+def test_only_a_tool_knows_somebody_by_name_and_only_if_he_has_begun(tmp_path):
+    h.plays(lambda t: "ok" if "Accepted" in "".join(t.results) else submit("build", t.results[-1]) if t.results
+            else Call("desk_ask", {"name": "colleague-7", "question": "where are you?"}))
+
+    async def flow():
+        with pytest.raises(TypeError, match="takes an agent"):
+            Colleague(knows="colleague-7")
+        with scope(Desk()):
+            return await Colleague().build("door")
+    assert go(flow(), tmp_path) == "Colleague(knows=...) takes somebody who has begun a task, and colleague-7 has not"
+
+
 # where a run can be started
 
 

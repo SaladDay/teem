@@ -232,6 +232,21 @@ async def test_fork_before_a_message(lab):
     assert lab.model.turns[-1].users[:3] == ["one", "two", "three"] and "worker-2" not in str(lab.model.turns[-1].messages)
 
 
+async def test_fork_of_one_at_work(lab):
+    seat = await lab.enter()
+    await lab.ask(seat, "the door is blue")
+    await lab.say(seat, 'CALL slow {"s": 4}')
+    while not lab.hands.calls:
+        await asyncio.sleep(.05)
+    copy = await lab.enter("worker-2", fork=(seat.session, ""))
+    assert await lab.ask(copy, "which colour?") == "heard: which colour?"
+    assert lab.kinds(seat).count("silent") == 1  # it is still at it
+    users = lab.model.turns[-1].users
+    assert users[0] == "the door is blue" and users[1].startswith("CALL slow")
+    await lab.until("silent", seat, await lab.until("took", seat, data="msg_0002"))
+    assert lab.model.turns[-1].results == ["did slow"] and "colour" not in str(lab.model.turns[-1].messages)
+
+
 SHOP = """if 1:  # a local MCP server that takes its time to start and asks a human before it answers
     import json, sys, time
     time.sleep(4)

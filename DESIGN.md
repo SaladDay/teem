@@ -56,6 +56,7 @@ A step has no choice: its place holds the object, the name, the arguments and th
 
 Who does a new row (`staff`): the instance goes on in its session. If that session already went on to another task, a new agent gets a fork of it that ends before that task, and works
 in the same folder. An instance without a past gets a new agent; with `knows=`, one whose session is a fork of the other's.
+In a tool the other one may be in the middle of a task, and the fork has all up to that moment. The flow does not get that: how far somebody is depends on the time.
 
 A shared object is found by `<branch path>/<class>:<hash of its text arguments>#<number>`, fixed where the object is made. Keyword arguments are settings and may change.
 
@@ -118,7 +119,7 @@ A cancelled call is paused: the agent is stopped, its jobs too, `left` runs, and
 Ctrl-C, SIGTERM and SIGHUP (if the program does not handle them itself) stop everybody and change no call. Whoever is taken up again is told so, with the answers of tools that went through although the answer was lost.
 If it was waiting, asking or held, nothing is said.
 
-Slots belong to agents, so taking or giving twice does no harm. The line is ordered by the id of the call. A human who wakes an agent takes a slot even if none is free. An async tool gives the
+Slots belong to agents, so taking or giving twice does no harm. The line is ordered by the id of the call, but those a tool or check waits for (root `tool:`) come first. A human who wakes an agent takes a slot even if none is free. An async tool gives the
 slot back while it runs.
 
 ## Objects and jobs
