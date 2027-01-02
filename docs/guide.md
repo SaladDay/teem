@@ -51,6 +51,8 @@ Parameters and results are text, numbers, `bool`, `None`, `Literal`, lists, dict
 
 `Writer(model="...")` sets one for a single agent. `skills`, `principles` and `uses` add to those of the class and its parents.
 
+`Writer(role="You check the dates.")` says who this one is, besides what the docstring of the class says of all. It keeps that for everything it is given to do.
+
 If neither your agents nor your `opencode.json` name a `model`, OpenCode picks one, perhaps a free one on its own servers, and what your agents read goes there.
 
 When an agent cannot do the task, falls silent, or its model refuses, the flow gets a `GaveUp`:
@@ -248,7 +250,9 @@ async def lead(goal: str) -> str:
         return await Lead().reach(goal)
 ```
 
-An agent cannot deliver while work it has started is going on. `start()` returns an id, and `stop(id)` ends that work. It also takes `Worker.build` (somebody new each time), an async function of a module, or an async method of the object. [tasks.py](../examples/tasks.py) makes such tools out of any classes.
+An agent cannot deliver while work it has started is going on. `start()` returns an id, and `stop(id)` ends that work. It also takes `Worker.build` (somebody new each time), an async function of a module, or an async method of the object.
+
+[hire.py](../examples/hire.py) is a team to take along. Whoever hires has to fill in five things: name, role, boundary, goal and stop. Role and boundary stay with the person; the next piece of work has a name, a goal and a stop of its own. The name is what you see in the picture, and no two are the same.
 
 A method `ended(job)` runs instead of telling the caller: `job.result` or `job.error` says how it ended, `job.who` who did it, `job.by` for whom. `super().ended(job)` tells them.
 
@@ -323,7 +327,7 @@ An agent you have interrupted waits until you tell it to go on.
 The page draws the run as a graph, whose form follows from your program:
 
 - A round sign is a task, a square one an entry of a shared object: a note, a job, a theorem. A frame is a `scope` in which something is shared. What everybody shares stands beside the graph or below it.
-- What comes after something stands below it, and what goes on at the same time stands beside it. A dotted bow or bracket ties those who have talked with each other.
+- What comes after something stands below it, and what goes on at the same time stands beside it. When somebody says something to another one, a line runs there and is gone again. A dotted bow or bracket ties those who have talked.
 - A dotted sign is something the program is going to do. This is read from the source before the first agent begins, so where there are loops and conditions it is a guess.
 - Click on a sign to see what was asked, done and delivered, and to enter the conversation while the run goes on. The strip at the bottom takes you back to any moment.
 
@@ -350,7 +354,7 @@ Most ways of working together are a few lines of your own. The simplest ones are
 | Talk until all agree | [board.py](../examples/board.py) |
 | A person decides | [ask.py](../examples/ask.py) |
 
-The examples are not in the package: copy the closest one and change it. `tasks.py`, `repo.py`, `compute.py` and `board.py` are objects to take along: `team.py` needs the first two, `hunt.py` the others.
+The examples are not in the package: copy the closest one and change it. `hire.py`, `repo.py`, `compute.py` and `board.py` are objects to take along: `team.py` needs the first two, `hunt.py` the others.
 
 The first good one wins, and the others stop:
 

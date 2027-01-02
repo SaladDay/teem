@@ -51,6 +51,8 @@ other = Writer(knows=writer)                    # 另一个智能体，一开始
 
 `Writer(model="...")` 只改这一个智能体的设置。`skills`、`principles`、`uses` 会和类里、父类里的加在一起。
 
+`Writer(role="你负责核对日期。")` 写明这一个是谁，加在类的 docstring 后面。以后交给它的每件事，它都记得自己的角色。
+
 智能体和你的 `opencode.json` 都没写 `model` 的话，OpenCode 会自己挑一个，可能是它自家服务器上的免费模型，智能体读到的内容也就发到那里去了。
 
 智能体做不了、不出声了，或者模型拒绝了请求，流程就会收到 `GaveUp`：
@@ -248,7 +250,9 @@ async def lead(goal: str) -> str:
         return await Lead().reach(goal)
 ```
 
-派出去的事没做完，派活的不能交结果。`start()` 返回一个编号，交给 `stop()` 就能停掉那件事。`start()` 还可以接 `Worker.build`（每次找一个新的）、模块里的 async 函数、对象自己的 async 方法。[tasks.py](../examples/tasks.py) 能把任何智能体类变成这样的工具。
+派出去的事没做完，派活的不能交结果。`start()` 返回一个编号，交给 `stop()` 就能停掉那件事。`start()` 还可以接 `Worker.build`（每次找一个新的）、模块里的 async 函数、对象自己的 async 方法。
+
+[hire.py](../examples/hire.py) 是一个可以直接拿走的团队。招人时必须填五项：名字、岗位、边界、目标、停止条件。岗位和边界跟着人走；下一份工作有自己的名字、目标和停止条件。图上显示的就是名字，不能重复。
 
 对象有 `ended(job)` 方法的话，做完时执行的就是它，不再自动告诉派活的：`job.result` 或 `job.error` 是结果，`job.who` 是谁做的，`job.by` 是替谁做的。调用 `super().ended(job)` 就照常告诉。
 
@@ -350,7 +354,7 @@ teem -r .teem/tides show writer-1   # 看更早的一次运行
 | 讨论到一致为止 | [board.py](../examples/board.py) |
 | 由人来定 | [ask.py](../examples/ask.py) |
 
-例子不随包安装，挑最接近的一个复制出来改。`tasks.py`、`repo.py`、`compute.py`、`board.py` 是可以直接拿走的共用对象，`team.py` 要用前两个，`hunt.py` 要用后两个。
+例子不随包安装，挑最接近的一个复制出来改。`hire.py`、`repo.py`、`compute.py`、`board.py` 是可以直接拿走的共用对象，`team.py` 要用前两个，`hunt.py` 要用后两个。
 
 谁先做成用谁的，其他的停下：
 

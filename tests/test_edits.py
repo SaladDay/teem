@@ -8,8 +8,7 @@ import time
 from contextlib import suppress
 
 import pytest
-from pretend import Call, Pretend, go, rows, settled, submit, until
-from tasks import Tasks
+from pretend import Call, Hands, Pretend, go, rows, settled, submit, until
 
 from teem import Agent, GaveUp, Principle, Shared, caller, gather, scope, task, tool
 
@@ -323,9 +322,9 @@ def test_the_number_of_agents_after_an_edit(tmp_path, edit):
     def brain(t):
         if "Accepted" in "".join(t.results):
             return "ok"
-        if "Plan" in t.heard and not t.answers("tasks_plain_do"):
-            return [Call("tasks_plain_do", {"what": w}) for w in "abc"]
-        if "Plan" in t.heard and t.heard.count("is done") < 3:
+        if "Plan" in t.heard and not t.answers("hands_give"):
+            return [Call("hands_give", {"what": w}) for w in "abc"]
+        if "Plan" in t.heard and t.heard.count("is over") < 3:
             return "I am waiting."
         return submit("do", t.heard)
 
@@ -336,8 +335,8 @@ def test_the_number_of_agents_after_an_edit(tmp_path, edit):
             return await p.do("b" if not edited else "c")
         if edited and edit == "in front":
             await Plain().do("the law")
-        with scope(Tasks(Plain)):
-            return await kind("Planner", "Plan it well." if edited and edit == "planner" else "Plan it.", uses=[Tasks])().do("x")
+        with scope(Hands(Plain)):
+            return await kind("Planner", "Plan it well." if edited and edit == "planner" else "Plan it.", uses=[Hands])().do("x")
     for edited in (False, True, True):
         go(flow(), tmp_path)
         settled(tmp_path)
@@ -352,9 +351,9 @@ def test_who_does_not_come_back_leaves(tmp_path, line):
         if "Accepted" in "".join(t.results):
             return "ok"
         if "Plan" in t.said or "Plan" in t.heard:
-            if not t.answers("tasks_holder_do"):
-                return Call("tasks_holder_do", {"what": "x"})
-            return submit("do", t.users[-1]) if "is done" in t.heard or "failed" in t.heard else "I am waiting."
+            if not t.answers("hands_give"):
+                return Call("hands_give", {"what": "x"})
+            return submit("do", t.users[-1]) if "is over" in t.heard else "I am waiting."
         if "Hold" in t.heard:
             if not t.answers("key_take"):
                 return Call("key_take")
@@ -367,9 +366,9 @@ def test_who_does_not_come_back_leaves(tmp_path, line):
         return None if "you have it" in await Holder().do(result) else "no key"
 
     async def flow(edited):
-        with scope(k := Key(), Tasks(Holder)):
+        with scope(k := Key(), Hands(Holder)):
             if line == "planner":
-                t = asyncio.create_task(kind("Planner", "Plan it well." if edited else "Plan it.", uses=[Tasks])().do("x"))
+                t = asyncio.create_task(kind("Planner", "Plan it well." if edited else "Plan it.", uses=[Hands])().do("x"))
             elif line == "check":
                 t = asyncio.create_task(Plain(principles=[Principle("Ask.", ask)]).do("x"))
             elif line == "gather":
@@ -451,15 +450,14 @@ def test_giving_up_with_work_still_out(tmp_path):
     async def brain(t):
         if "Plan" not in t.heard:
             await asyncio.sleep(60)
-        steps = [Call("tasks_plain_do", {"what": "roof"}), Call("give_up", {"reason": "no"}), Call("tasks_stop", {"task": 1}), Call("give_up", {"reason": "no"}), "ok"]
+        steps = [Call("hands_give", {"what": "roof"}), Call("give_up", {"reason": "no"}), Call("hands_stop"), Call("give_up", {"reason": "no"}), "ok"]
         return steps[len(t.all_results)]
 
     async def flow():
-        with scope(t := Tasks(Plain)):
-            with pytest.raises(GaveUp):
-                await kind("Planner", "Plan it.", uses=[Tasks])().do("x")
-            return t.handed[0].state
-    assert go(flow(), tmp_path) == "stopped"
+        with scope(Hands(Plain)), pytest.raises(GaveUp):
+            await kind("Planner", "Plan it.", uses=[Hands])().do("x")
+    go(flow(), tmp_path)
+    assert [j["state"] for j in rows(tmp_path, "select state from jobs")] == ["stopped"]
     assert "still going on" in rows(tmp_path, "select data from events where kind='refused'")[0]["data"]
 
 
@@ -669,14 +667,14 @@ def test_a_lead_whose_people_work_in_a_shared_folder(tmp_path):
         app = t.folder / "app.txt"
         if "Set up" in t.heard:
             app.write_text(t.heard.split("what: ")[1].split()[0])
-        if "Plan" in t.heard and "is done" not in t.heard:
-            return "waiting" if t.all_results else Call("tasks_coder_do", {"what": "the page"})
-        return submit("do", t.heard.split("The result:")[1].split()[0] if "Plan" in t.heard else app.read_text())
+        if "Plan" in t.heard and "is over" not in t.heard:
+            return "waiting" if t.all_results else Call("hands_give", {"what": "the page"})
+        return submit("do", t.heard.split("Result:")[1].split()[0] if "Plan" in t.heard else app.read_text())
 
     async def flow(what):
         await kind("Builder", "Set up.", folder="app")().do(what)
-        with scope(Tasks(Coder)):
-            return await kind("Lead", "Plan it.", uses=[Tasks])().do("the goal")
+        with scope(Hands(Coder)):
+            return await kind("Lead", "Plan it.", uses=[Hands])().do("the goal")
     for what in ("Flask", "FastAPI", "Flask"):
         assert go(flow(what), tmp_path) == what
     h.happened.clear()
@@ -694,7 +692,7 @@ def test_hired_people_who_are_half_way_when_something_is_edited(tmp_path, edit, 
         if "Post" in t.heard:
             return submit("do", "x") if t.all_results else Call("notes_post", {"x": t.heard.split("what: ")[1].split()[0]})
         if "Plan" in t.heard:
-            return submit("do", "x") if "is done" in t.heard or "failed" in t.heard else "waiting" if t.all_results else Call("tasks_reader_do", {"what": "the notes"})
+            return submit("do", "x") if "is over" in t.heard else "waiting" if t.all_results else Call("hands_give", {"what": "the notes"})
         if not t.answers("notes_read") or "Look at it again" in t.said and not t.results:
             return Call("notes_read")
         if hold:
@@ -703,9 +701,9 @@ def test_hired_people_who_are_half_way_when_something_is_edited(tmp_path, edit, 
         return submit("do", "x")
 
     async def flow(what):
-        with scope(Notes(), Tasks(Reader)):
+        with scope(Notes(), Hands(Reader)):
             await Writer().do(what)
-            t = asyncio.create_task(kind("Lead", "Plan it.", uses=[Tasks])().do("the goal"))
+            t = asyncio.create_task(kind("Lead", "Plan it.", uses=[Hands])().do("the goal"))
             if hold:
                 await until(lambda: rows(tmp_path, "select 1 from events where agent='reader-1' and kind='tool'"))
                 raise Cut

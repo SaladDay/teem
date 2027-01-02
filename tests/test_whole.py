@@ -97,20 +97,21 @@ class World:
             return Call("submit_build", {"result": f"built {part}" + (" with a window" if "window" in everything else "") + (" NEEDLE" if "NEEDLE" in everything else "")})
         if "Split the goal" in everything:
             return self.plan(t, everything)
+        if "Build this wall" in everything:
+            return Call("submit_wall", {"result": "built " + re.search(r"name: wall (\w+)", everything)[1] + (", knows stone" if "You know stone." in t.system + everything else "")})
         if "words.txt" in everything:
             return self.code(re.search(r"word: (\w+)", everything)[1], answers)
         return "What?"
 
     def plan(self, t, everything):
-        goal = re.search(r"goal: (\w+)", everything)[1]
-        if goal == "top":
-            if not t.all_results:
-                return [Call("planner_plan", {"goal": "left"}), Call("planner_plan", {"goal": "right"})]
-        elif not t.all_results:
-            return Call("worker_build", {"part": goal})
-        told = re.findall(r"Task \d+ \(\S+ .*?\) (is done|failed)(.*?)(?=Task \d+ \(|\Z)", everything, re.DOTALL)
-        if len(told) == (2 if goal == "top" else 1):
-            return Call("submit_plan", {"result": " / ".join(" ".join(x[1].split()) for x in told)})
+        def hire(kind, name):
+            return Call("team_hire", {"kind": kind, "name": name, "role": "You know stone.", "boundary": "The roof.", "goal": "It stands.", "stop": "When it does."})
+        name = re.search(r"name: (\w+)", everything)[1]
+        if not t.all_results:
+            return [hire("planner", "left"), hire("planner", "right")] if name == "top" else hire("mason", f"wall {name}")
+        told = re.findall(r"^\S+-\d+, [\w ]+: done. The result:\s+(.*)", everything, re.MULTILINE)
+        if len(told) == (2 if name == "top" else 1):
+            return Call("submit_plan", {"result": " / ".join(told)})
         return "I wait."
 
     def code(self, word, answers):
@@ -190,7 +191,7 @@ def test_a_human_walks_in_interrupts_and_talks(world):
 
 def test_planners_hire_planners(world):
     result = world.result(world.start("deep"))
-    assert "built left" in result and "built right" in result
+    assert sorted(result.split(" / ")) == ["built left, knows stone", "built right, knows stone"]
     assert world.rows("select count(*) from agents") == [(5,)]
 
 

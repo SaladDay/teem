@@ -110,6 +110,9 @@ Proposals that were decided with these principles. For a similar question, look 
 | Proposal | Where | Why |
 |---|---|---|
 | positions, business cards, the right to hire, handover lists | example | 1, 2. All of them can be tools of a shared object |
+| a form for hiring: name, role, boundary, goal, stop | example | 1, 2. To hire is `start`, and the form is its arguments, which differ from program to program. [hire.py](../examples/hire.py) is there to be taken along |
+| say who somebody is when they are hired | core | 1. An instance can be given every setting of its class except the docstring, so there is `role=` |
+| a field for the title of a sign in the picture | no | 2. The name can be an argument of the task |
 | rename `start` to `hire` | no | 2. The tool a program gives its agents can be called `hire` |
 | claiming tasks, dependencies, priorities, finding duplicates | example | 1. A sync tool of a shared object runs to its end, so only one agent gets a piece of work |
 | a shared folder, a team wiki | example | 1, 5. Give agents the same `folder`, or wrap a folder in a shared object |

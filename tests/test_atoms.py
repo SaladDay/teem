@@ -401,6 +401,28 @@ def test_a_method_of_the_object_can_be_started_and_changes_it(tmp_path):
     assert team.sums == 2 and h.count("started") == turns
 
 
+def test_one_who_is_hired_can_be_told_who_he_is(tmp_path):
+    seen = []
+
+    @h.plays
+    def brain(t):
+        seen.append((t.name, "You shout." in t.system, "Your role: You sing." in t.system))
+        return "ok" if "Accepted" in "".join(t.results) else submit("change" if "how: " in t.heard else "build", "x")
+
+    async def flow(role):
+        ann = Loud(role=role)
+        return await ann.build("door"), await ann.change("larger"), await Loud().build("roof")
+    go(flow("You sing."), tmp_path)
+    assert {*seen} == {("loud-1", True, True), ("loud-2", True, False)}
+    seen.clear()
+    go(flow("You sing."), tmp_path)
+    assert not seen
+    go(flow("You hum."), tmp_path)
+    assert {name for name, *_ in seen} == {"loud-3"}  # somebody else. What the others did stays
+    with pytest.raises(TypeError, match="docstring of the class"):
+        type("Odd", (Worker,), {"role": "You sing."})
+
+
 # one that knows what another one knows
 
 

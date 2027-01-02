@@ -3,8 +3,8 @@ import json
 import os
 import sys
 
+from hire import Team
 from repo import Repo
-from tasks import Tasks
 
 from teem import Agent, OpenCode, gather, run, scope, task
 
@@ -37,14 +37,22 @@ class Coder(Base):
         "Write the word into words.txt and land it."
 
 
+class Mason(Base):
+    "You build walls."
+
+    @task
+    async def wall(self, name: str, goal: str, stop: str) -> str:
+        "Build this wall."
+
+
 class Planner(Base):
     "You split work."
     tools = ["read"]
-    uses = [Tasks]
+    uses = [Team]
 
     @task
-    async def plan(self, goal: str) -> str:
-        "Split the goal and hand it out."
+    async def plan(self, name: str, goal: str, stop: str) -> str:
+        "Split the goal and hire people."
 
 
 async def three():
@@ -60,8 +68,8 @@ async def odd():
 
 
 async def deep():
-    with scope(Tasks(Planner, Worker)):
-        return await Planner().plan("top")
+    with scope(Team(Planner, Mason)):
+        return await Planner().plan("top", "A house.", "When it stands.")
 
 
 async def conflict():

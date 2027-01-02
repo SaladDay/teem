@@ -5,8 +5,7 @@ import signal
 from contextlib import suppress
 
 import pytest
-from pretend import Call, Pretend, TurnFailed, go, rows, settled, state, submit, until
-from tasks import Tasks
+from pretend import Call, Hands, Pretend, TurnFailed, go, rows, settled, state, submit, until
 
 from teem import Agent, File, GaveUp, Shared, caller, gather, look, run, scope, start, task, tell, tool
 from teem.store import Store
@@ -429,23 +428,22 @@ def test_a_folder_of_another_version_can_be_tried_twice(tmp_path):
 
 def test_a_planner_that_was_refused_with_work_still_out(tmp_path):
     class Planner(Worker):
-        uses = [Tasks]
+        uses = [Hands]
 
     @h.plays
     async def brain(t):
         if t.name.startswith("worker"):
             await asyncio.sleep(60)
         if "again" not in t.heard:
-            if t.answers("tasks_worker_build"):
+            if t.answers("hands_give"):
                 raise TurnFailed("no", final="request")
-            return Call("tasks_worker_build", {"part": "roof"})
-        done = t.answers("tasks_stop")
-        return submit("build", done[0]) if done and not t.answers("submit_build") else "ok" if done else Call("tasks_stop", {"task": 1})
+            return Call("hands_give", {"what": "roof"})
+        return "ok" if t.answers("submit_build") else submit("build", "fine")
 
     async def flow():
-        with scope(Tasks(Worker)):
+        with scope(Hands(Worker, "build")):
             p = Planner()
             with pytest.raises(GaveUp, match="refuses"):
                 await p.build("x")
             return await p.build("again")
-    assert go(flow(), tmp_path) == "Stopped: 1"
+    assert go(flow(), tmp_path) == "fine" and not rows(tmp_path, "select 1 from jobs where state='open'")

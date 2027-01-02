@@ -54,7 +54,7 @@ For another kind of job change the closest example, https://raw.githubuserconten
 
 | | |
 |---|---|
-| `team.py`, with `repo.py` and `tasks.py` beside it | a lead and workers build something in a git repository. It ends up on the branch `teem`; leave it there and tell the user: `git merge teem` |
+| `team.py`, with `repo.py` and `hire.py` beside it | a lead and workers build something in a git repository. It ends up on the branch `teem`; leave it there and tell the user: `git merge teem` |
 | `report.py` | research on the web, every claim checked at its source. At most four questions, and tell the user that it takes half an hour |
 | `pool.py` | compete for the best score until the time is over |
 | `review.py` | write, review, revise |

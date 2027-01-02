@@ -181,7 +181,7 @@ WAL, `user_version = store.VERSION`; another version is refused. Change the numb
     meta(k, v)               number, state, started, stopped, began (moved on by the time in which it did not run), error, asked, result;
                              only to look at: scopes, rules, plan, last (the calls whose work the flow has returned, or that ended it)
     agents(name, cls, harness, model, folder, session, fork, parent, state, note, since, heard, tokens, cost)
-    calls(id, key, root, place, by, agent, prev, task, args, state, result, checks, uses, joined, born, taken, made, told, ended)
+    calls(id, key, root, place, by, agent, prev, task, args, state, result, checks, uses, joined, inside, born, taken, made, told, ended)
     jobs(id, shared, scope, by, fn, args, state, agent)
     pieces(shared, attr, n, kind, data)
     things(thing, run)
@@ -189,12 +189,12 @@ WAL, `user_version = store.VERSION`; another version is refused. Change the numb
     events(id, at, kind, agent, data)
 
 - `calls`: `open`, `done`, `gaveup`, `replaced`. Without an agent it is a step; its `gaveup` is a pickled exception. `uses`: the calls whose results went into the arguments.
+  `inside`: where this run has made it: its scope, the rules of its agent, and which calls were over when the flow went on to it. Only looked at.
   `by`: the step or tool in which the call was made. When a step gives its stored answer, whoever it has asked counts as taken as well.
 - `agents`: `queued`, `working`, `waiting`, `asking`, `held`, `trouble`, `idle`. `heard` older than `meta.started`: this run has not taken it up. `folder` is relative to the run's.
 - `messages`: `new`, `saying`, `sent`. Kinds: `opening`, `tell`, `remind`, `again`.
 - `jobs`: `open`, `done`, `failed`, `stopped`.
 - `events`: what has happened, only for looking back. `begins` and `ends` are those of the program, a kill leaves no `ends`. `spent`: the tokens of one request to the model.
-  `inside`: where a call was made: its scope, the rules of its agent, and which calls were over when the flow went on to it.
 - `pieces`: `n` -1 is what the program has made and nobody changed yet, and the attribute `shown()` what the object wants to show. Both are only looked at.
 
 Beside it in the run's folder: `lock` (held as long as the run lives), `agents/<name>/`, `files/<sha256>`, `skills/`, `home/<harness>/`.
@@ -211,7 +211,7 @@ A program can take any form, so the page knows none. Everything in the picture i
 
 | Block | What it is | Who finds it |
 |---|---|---|
-| task, a round sign | what one agent was asked for once | `graph.py`, from `calls` and the events `inside` |
+| task, a round sign | what one agent was asked for once | `graph.py`, from `calls` |
 | entry, a square one | a note, a job, a theorem in a shared object | `things.py`, from the attributes alone: no class of the program is loaded |
 | room, a frame | a scope, with all who were called in it, what they share, and its rules | `graph.py`, from `meta.scopes` |
 | knot, not seen | where lines that would say the same meet | the page |
@@ -223,6 +223,7 @@ The rules for setting them:
 - What several have in common is drawn once: lines that meet, a rule above those who work under it, the name of a step at the left edge.
 - All signs are of one size, the largest for which there is room, and stand on one grid. Words come after that: for all, or for the few who have something to say. The others have theirs on a click.
 - The whole picture fits the window. Of the ways to do that (`arrange()`) the one wins that gives up least, and it stays until another one is clearly better. Who stood beside each other stays so.
+- What is said runs as a line from one to the other and is gone again. Not more than 12 at once; the rest is only seen where it arrives. Using a shared object is no line.
 - What is still to come is drawn dotted from the beginning. `sketch.py` reads the source of the flow before it starts: steps, rooms, loops, what may be left out. It runs nothing of the program,
   and whatever it does not understand is missing in the picture. What is in the same loop happens as often: if there are three squads, three reviews are planned.
 

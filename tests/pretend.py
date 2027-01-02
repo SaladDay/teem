@@ -402,6 +402,23 @@ class Pretend(Harness):
 
 # for tests
 
+class Hands(teem.Shared):
+    "People who work for you."
+
+    def __init__(self, kind: type[teem.Agent], task: str = "do"):
+        self.jobs, self._kind, self._task = [], kind, task
+
+    @teem.tool
+    def give(self, what: str):
+        "Somebody new does this."
+        self.jobs.append(teem.start(getattr(self._kind(), self._task), what))
+
+    @teem.tool
+    def stop(self):
+        "End the last one."
+        teem.stop(self.jobs[-1])
+
+
 
 def submit(task: str, result=None) -> Call:
     return Call(f"submit_{task}", {} if result is None else {"result": result})

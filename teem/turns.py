@@ -252,7 +252,9 @@ class Turns:
         tools = [_offer(name, fn) for name, (fn, _) in c.hands.items()]
         kind = digest(tools)
         self.run.server.sets[kind] = tools
-        rules = {"you": YOU.format(name=p.name, who=f" {inspect.cleandoc(type(agent).__doc__)}" if type(agent).__doc__ else "", hand=_hand(c, kind), folder=p.folder)}
+        role = agent._given["role"]
+        who = (f" {inspect.cleandoc(type(agent).__doc__)}" if type(agent).__doc__ else "") + (f"\nYour role: {role}" if role else "")
+        rules = {"you": YOU.format(name=p.name, who=who, hand=_hand(c, kind), folder=p.folder)}
         if principles := self.run.rows.rules(agent, c.scope):
             rules["principles"] = "Rules that always hold:\n" + "\n".join(f"- {r.text}" for r in principles)
         for s in c.uses:

@@ -47,7 +47,7 @@ class Doing(typing.NamedTuple):
 
 
 class Object(typing.NamedTuple):
-    "A shared object, and the kinds of agents it was made with: Tasks(Worker)."
+    "A shared object, and the kinds of agents it was made with: Team(Worker)."
     cls: type[Shared]
     kinds: tuple
     id: int

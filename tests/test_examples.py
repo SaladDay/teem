@@ -271,12 +271,13 @@ def test_team(play, tmp_path):
 
     def brain(t):
         if t.name == "planner-1":
-            if len(t.all_results) == 1 and "is done" not in t.heard or len(t.all_results) == 3 and t.heard.count("is done") < 2:
+            if len(t.all_results) == 1 and "done. The result" not in t.heard or len(t.all_results) == 3 and t.heard.count("done. The result") < 2:
                 return "I wait."
+            about = {"goal": "There is a file.", "stop": "When it has landed."}
             seen = [f.name for f in (t.folder / "app").glob("*.txt")]
-            return one_by_one(t, Call("tasks_worker_build", {"part": "one"}), Call("repo_submit", {"message": "read"}),
-                              Call("tasks_worker_build", {"part": "two", "by": 1}), submit("plan", " ".join(seen)))
-        part = re.findall("part: (.*)", t.heard)[-1]
+            return one_by_one(t, Call("team_hire", {"kind": "worker", "name": "one", "role": "You write.", "boundary": "Other files.", **about}),
+                              Call("repo_submit", {"message": "read"}), Call("team_assign", {"who": "worker-1", "name": "two", **about}), submit("plan", " ".join(seen)))
+        part = re.findall("^name: (.*)", t.heard, re.MULTILINE)[-1]
         (t.folder / "app" / f"{part}.txt").write_text("x")
         return [Call("repo_submit", {"message": part}), submit("build", "built"), "ok"][len(t.results)]
     assert play("team.py", brain, "app", "a goal", "test -f one.txt") == "one.txt"
