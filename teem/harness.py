@@ -600,16 +600,14 @@ def _users_keys(home: Path) -> tuple[dict[str, dict], Any]:
         else:
             at = f"{there.as_uri()}?mode=ro&immutable=1" if there.is_file() else "file::memory:"
         with contextlib.closing(sqlite3.connect(at, uri=True)) as db:
+            found: dict[str, dict] = {}
             search: Any = {"provider": "random"}
+            with contextlib.suppress(sqlite3.Error):  # nothing has been stored yet
+                found = {name: json.loads(v) for name, v in db.execute("select integration_id, value from credential where active")}
             with contextlib.suppress(sqlite3.Error):
                 for v, in db.execute("select value from kv where key='websearch:provider'"):
                     search = json.loads(v) and {"provider": json.loads(v)}
-            try:
-                found = {name: json.loads(v) for name, v in db.execute("select integration_id, value from credential where active")}
-                return {name: {**v, "refresh": "", "expires": 0} if v["type"] == "oauth" else v for name, v in found.items()}, search
-            except sqlite3.Error:  # an older OpenCode, which kept them in a file
-                old = json.loads((folder / "auth.json").read_text()) if (folder / "auth.json").is_file() else {}
-                return {name: {"type": "key", "key": v["key"]} for name, v in old.items() if v.get("type") == "api"}, search
+            return {name: {**v, "refresh": "", "expires": 0} if v["type"] == "oauth" else v for name, v in found.items()}, search
     finally:
         for f in home.glob("user.db*"):
             f.unlink()

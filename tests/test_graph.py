@@ -156,34 +156,15 @@ def test_with_whom_a_run_has_failed(tmp_path):
     assert [(graph.tasks[i].about, graph.tasks[i].state) for i in graph.last] == [("roof", "open")]  # the next run tries again
 
 
-def test_a_run_of_an_older_version_is_read_from_its_times(tmp_path):
-    async def squad(goal):
-        with scope(Board()):
-            await gather(*(Member().do(f"{goal} {n}", goal=goal) for n in "ab"))
-
-    async def flow():
-        await gather(squad("tides"), squad("wind"))
-        await Worker().do("end")
-    graph, rows = drawn(flow(), tmp_path)
-    store = Store(tmp_path / "run.db", write=True)
-    store.db.execute("delete from events where kind='inside'")
-    store.db.execute("delete from meta where k='scopes'")
-    store.close()
-    older, old = read(tmp_path)
-    assert old == rows and old["end"] == (["tides a", "tides b", "wind a", "wind b"], [])
-    for g in (graph, older):
-        squads = {t.scope for t in g.tasks.values() if t.scope}
-        assert sorted(sorted(t.about for t in g.tasks.values() if t.scope == s) for s in squads) == [["tides a", "tides b"], ["wind a", "wind b"]]
-
-
 def test_what_was_done_before_stays_in_the_graph_when_the_program_has_grown(tmp_path):
-    async def flow(more):
-        await Worker().do("a")
-        if more:
-            await Worker().do("b")
-    drawn(flow(False), tmp_path)
-    graph, rows = drawn(flow(True), tmp_path)
+    async def flow(*what):
+        for w in what:
+            await Worker().do(w)
+    drawn(flow("a"), tmp_path)
+    graph, rows = drawn(flow("a", "b"), tmp_path)
     assert rows == {"a": ([], []), "b": (["a"], [])} and [t.state for t in graph.tasks.values()] == ["done", "done"]
+    _, rows = drawn(flow("first", "a", "b"), tmp_path)
+    assert rows == {"first": ([], []), "a": (["first"], []), "b": (["a"], [])}
 
 
 # What a program is going to do

@@ -2,14 +2,10 @@
 is not guessed from what the agents are called: it is the structure of the program, and the store knows it."""
 import json
 import zlib
-from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 
 from .store import Store
-from .things import things
-
-NEVER = float("inf")
 
 
 @dataclass
@@ -50,15 +46,9 @@ class Graph:
 
 def places(s: Store, calls: list) -> tuple[dict[int, dict], dict[str, Scope]]:
     "In which scope each call was made, the rules of its agent, and after which calls; and the scopes."
-    inside = {d["call"]: d for e in s.all("select data from events where kind='inside'") for d in [json.loads(e["data"])]}
     scopes = {id: Scope(*of) for id, of in (s.know("scopes") or {}).items()}
-    if inside:
-        _meet(scopes)
-        return {c["id"]: inside.get(c["id"]) or {"scope": "", "rules": []} for c in calls}, scopes
-    for id, t in things(s).items():  # an older run: an object belongs to the branch on which it was made
-        if t.branch:
-            scopes.setdefault(f"flow/{t.branch}", Scope("", [], [])).things.append(id)
-    return {c["id"]: {"scope": next((id for id in scopes if c["place"].startswith(id + "/")), ""), "rules": []} for c in calls}, scopes
+    _meet(scopes)
+    return {c["id"]: json.loads(c["inside"]) for c in calls}, scopes
 
 
 def _meet(scopes: dict[str, Scope]):
@@ -130,9 +120,7 @@ def graph(s: Store, calls: list, where: dict[int, dict], scopes: dict[str, Scope
     mine, memory = {c["id"] for c in calls if c["agent"]}, {}
     job = {f"job:{j['id']}": j["by"] for j in s.all("select id, by from jobs")}
     start = {c["root"]: job.get(c["root"]) or (int(c["root"].split(":")[1]) if c["root"].startswith("tool:") else 0) for c in calls}
-    after, sets = {id: frozenset(x.get("after") or ()) for id, x in where.items()}, {}
-    if any("after" not in where[i] or not after[i] <= mine for i in mine):  # an older run, or the program is another one now
-        after = _after(calls, start)
+    after, sets = {id: frozenset(mine.intersection(where[id]["after"])) for id in mine}, {}  # those the program has dropped are gone before it is here again
 
     uses = {c["id"]: {u for u in json.loads(c["uses"]) if u in mine} for c in calls}
     sights: dict[frozenset[int], dict[int, set[int]]] = {}
@@ -165,84 +153,3 @@ def graph(s: Store, calls: list, where: dict[int, dict], scopes: dict[str, Scope
             str(knows) if knows in mine else "", str(by) if by in mine else "", several(through(c["id"])),
             several(after[c["id"]]), where[c["id"]]["scope"], where[c["id"]]["rules"])
     return Graph(out, scopes, sets, [str(i) for i in s.know("last") or [] if i in mine])
-
-
-class _Branch:
-    "One asyncio task of the flow: what it did itself, one after the other, and the branches it has made."
-    def __init__(self, path: str):
-        self.path, self.row = path, None
-        self.start, self.end = NEVER, 0.0
-        self.inside: list = []  # rows and branches
-        self.place = None  # the branch it came from
-
-
-class _Row:
-    def __init__(self, c, place: _Branch):
-        self.row, self.place, self.start, self.end = c, place, c["made"] or 0, c["ended"] or NEVER
-
-
-def _after(calls: list, start: dict[str, int]) -> dict[int, frozenset[int]]:
-    """Of each call the last ones that were over before the program went on to it, as far as the times tell. What happened in one branch came one after the other. Of two branches that
-    were there at the same time nobody knows, so neither comes before the other; but where all of them had ended before the next began, there is an order."""
-    branches: dict[str, _Branch] = {}
-
-    def branch(path: str, root: str) -> _Branch:
-        if path not in branches:
-            b = branches[path] = _Branch(path)
-            if path != root:
-                b.place = branch(path.rpartition("/")[0], root)
-                b.place.inside.append(b)
-        return branches[path]
-
-    for c in calls:
-        b = branch(c["place"] if c["agent"] else c["place"].rpartition("/")[0], c["root"])
-        b.inside.append(_Row(c, b))
-    for b in sorted(branches.values(), key=lambda b: -b.path.count("/")):  # the innermost first
-        b.start, b.end = min(i.start for i in b.inside), max(i.end for i in b.inside)
-    group: dict[int, int] = {}  # of each item, in which group of its branch it is. Those of one group overlap
-    groups: dict[str, list[list]] = {}
-    for b in branches.values():
-        b.inside.sort(key=lambda i: i.start)
-        own, end = groups.setdefault(b.path, []), 0.0
-        for i in b.inside:
-            if not own or i.start >= end:
-                own.append([])
-            own[-1].append(i)
-            group[id(i)], end = len(own) - 1, max(end, i.end)
-    lone = {p: [i for i in b.inside if i.row is not None] for p, b in branches.items()}
-    when = {p: [i.end for i in rows] for p, rows in lone.items()}  # they never overlap, so this is in order
-    before: dict[int, frozenset[int]] = {}
-    sinks: dict[tuple[str, int], frozenset[int]] = {}
-
-    def ends(items: list) -> frozenset[int]:
-        "The tasks with which these were over."
-        last, out = max((i.start for i in items), default=0), set()
-        for i in items:
-            if i.end > last or i.start == last:
-                if i.row is None:
-                    out |= ends(i.inside)
-                else:
-                    out |= {i.row["id"]} if i.row["agent"] else before.get(id(i), frozenset())
-        return frozenset(out)
-
-    everything = sorted((i for b in branches.values() for i in (*b.inside, *([b] if not b.place else []))),
-                        key=lambda i: (i.start, (i.path if i.row is None else i.place.path).count("/") + (i.row is not None), i.row["id"] if i.row is not None else 0))
-    out = {}
-    for i in everything:
-        home, got = i.place, frozenset()
-        if home:
-            n = group[id(i)]
-            k = bisect_right(when[home.path], i.start) - 1
-            own = lone[home.path][k] if k >= 0 and lone[home.path][k] is not i and group[id(lone[home.path][k])] == n else None
-            over = [j for j in groups[home.path][n] if j.row is None and j.end <= i.start and (not own or j.end > own.start)] if i.row is not None else []
-            if own or over:
-                got = ends([*([own] if own else []), *over])
-            elif n:
-                got = sinks.get((home.path, n - 1)) or sinks.setdefault((home.path, n - 1), ends(groups[home.path][n - 1]))
-        if not got:
-            root = (i.path if i.row is None else home.path).split("/")[0]
-            got = before.get(id(home), frozenset()) if home else frozenset([start[root]] if start.get(root) else [])
-        before[id(i)] = got
-        if i.row is not None and i.row["agent"]:
-            out[i.row["id"]] = got - {i.row["id"]}
-    return out

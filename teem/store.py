@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-VERSION = 7  # of the tables: change it with them
+VERSION = 8  # of the tables: change it with them
 TABLES = """
 create table meta(k text primary key, v text) without rowid;
 create table agents(
@@ -14,7 +14,7 @@ create table agents(
 create table calls(
     id integer primary key, key text, root text default 'flow', place text, by integer, agent text default '', prev integer, task text,
     args text, state text default 'open', result text, checks text default '{}', uses text default '[]',
-    joined text default '{}', born real, taken integer default 0, made real, told real, ended real);
+    joined text default '{}', inside text default '{"scope": "", "rules": [], "after": []}', born real, taken integer default 0, made real, told real, ended real);
 create index calls_key on calls(key, root);
 create index calls_root on calls(root);
 create index calls_place on calls(place);

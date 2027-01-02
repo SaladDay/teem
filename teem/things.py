@@ -130,7 +130,6 @@ class Thing:
     "A shared object, as it is drawn."
     kind: str  # its class
     name: str  # a short text that it keeps: what it is about, or how it is called
-    branch: str  # where in the flow it was made. "": in the flow itself
     entries: dict[str, Entry]
 
 
@@ -140,7 +139,7 @@ def things(s: Store, only: str = "", cut: int = 240) -> dict[str, Thing]:
     for c in s.all("select agent, value from calls, json_each(args) where type='text' and length(value)<100 and agent!='' and state!='replaced' order by calls.id"):
         about[c["value"]].append(c["agent"])
     return {id: Thing(kind(id), next((v.strip() for v in attrs.values() if isinstance(v, str) and 0 < len(v.strip()) < 100), ""),
-                      id.rpartition("/")[0].removeprefix("flow").removeprefix("/"), entries(attrs, people, about)) for id, attrs in kept(s, only, cut).items()}
+                      entries(attrs, people, about)) for id, attrs in kept(s, only, cut).items()}
 
 
 def entries(attrs: dict[str, typing.Any], people: dict[str, str], about: dict[str, list[str]]) -> dict[str, Entry]:

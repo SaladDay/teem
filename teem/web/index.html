@@ -345,7 +345,7 @@ function apply(all, news, fresh) {
 }
 
 // What has happened, out of the rows of the feed (look.past): since when everybody stood how, what he did, who told whom something, when the program ran.
-const nothing = () => ({of: new Map(), told: [], used: [], ran: [], last: 0})
+const nothing = () => ({of: new Map(), told: [], ran: [], last: 0})
 const OVER = {done: true, gaveup: true, dropped: true, paused: true}
 function remember(past, rows) {
   const one = name => past.of.get(name) || past.of.set(name, {stood: [], did: [], refused: []}).get(name)
@@ -360,7 +360,7 @@ function remember(past, rows) {
     } else if (what === "ends") { past.ran.at(-1)[1] = at; stop(at) }
     else if (what === "asked") { if (!now || OVER[now]) stand(who, at, "queued") }
     else if (what === "told") past.told.push([at, more, name])
-    else if (what === "does") { who.did.push([at, more, thing || ""]); if (thing) past.used.push([at, name, thing]) }
+    else if (what === "does") who.did.push([at, more, thing || ""])
     else if (what === "refused") who.refused.push([at, more])
     else if (what === "done" || what === "gaveup") stand(who, at, what)
     else if (what === "state") { if (more !== "idle") stand(who, at, more); else if (!OVER[now]) stand(who, at, "dropped") }
@@ -411,8 +411,7 @@ function column({run, agents}, list, now, {find = "", only = "", open = new Set(
 
 // Seconds for which the program has run up to a moment. Between two runs of it nobody works, so that is no time.
 function clockwork(past) {
-  const begun = Math.min(...[...past.of.values()].map(p => p.stood[0]?.[0] ?? Infinity)), ran = past.ran.length ? past.ran : [[begun, 0]]
-  return t => { let s = 0; for (const [from, to] of ran) { if (t <= from) break; s += (to && t > to ? to : t) - from } return s }
+  return t => { let s = 0; for (const [from, to] of past.ran) { if (t <= from) break; s += (to && t > to ? to : t) - from } return s }
 }
 // What time it was when it had run for so many seconds
 function moment(past, s, end) {
@@ -549,7 +548,7 @@ function coming({run, agents, sets, ...all}, list, now = 0) {
     if (!p) return ""
     if (scopes.has(id)) return id
     const own = p.things.map((_, j) => `plan thing ${i} ${k} ${j}`), name = verb(p.name)
-    own.forEach((t, j) => things.set(t, {name: "", kind: p.things[j], branch: "", entries: {}, step}))
+    own.forEach((t, j) => things.set(t, {name: "", kind: p.things[j], entries: {}, step}))
     const about = !name ? "" : !p.n ? `${name} …` : p.n > ROOMS ? `${name} ×${p.n}` : name
     scopes.set(id, {up: enter(p.up, 0, step), things: own, rules: [], about, step, later: step.phase > phase, plan: p})
     return id
@@ -1982,28 +1981,38 @@ function bracket(g, list, tint) {
   g.stroke()
   g.setLineDash([])
 }
-// Something on its way from one to another, `f` of it is done: false when it has arrived. To another row or picture it leaves and arrives upright, or
-// level if that is at its side.
+// A message on its way, `f` of it is done. Its line grows out of the one who speaks. When it is at the other one it lets go where it began, and a ring
+// opens around him. To another row it leaves and arrives upright.
+const WAY = 1100, THERE = .6, RING = 700  // ms for all of it, the part of it after which it is there, ms for the ring
+const SAYING = a => `rgba(207, 226, 255, ${a})`
 function course(a, b) {
   if (Math.abs(a.y - b.y) < 6) { const [p, q, r] = arc(a, b); return [p, q, q, r] }
-  const dx = b.x - a.x, dy = b.y - a.y, far = a.size + 4, near = b.size + 4
-  if (b.side && dx > 0) return [[a.x + far, a.y], [(a.x + b.x) / 2, a.y], [(a.x + b.x) / 2, b.y], [b.x - near - 8, b.y]]
-  const d = Math.sign(dy), mid = (a.y + b.y) / 2
-  return [[a.x, a.y + d * far], [a.x, mid], [b.x, mid], [b.x, b.y - d * near]]
+  const d = Math.sign(b.y - a.y), mid = (a.y + b.y) / 2
+  return [[a.x, a.y + d * (a.size + 4)], [a.x, mid], [b.x, mid], [b.x, b.y - d * (b.size + 4)]]
 }
-function spark(g, a, b, f, tint, size) {
-  if (f >= 1.3) return false
-  const [p, q, r, s] = course(a, b), at = k => (1 - f) ** 3 * p[k] + 3 * f * (1 - f) ** 2 * q[k] + 3 * f * f * (1 - f) * r[k] + f ** 3 * s[k]
-  g.globalAlpha = Math.max(0, Math.min(1, 5 * f, (1.3 - f) * 3)) * .42
-  g.strokeStyle = g.fillStyle = tint
-  g.lineWidth = 1
+function message(g, a, b, f) {
+  const [p, q, r, s] = course(a, b), ease = x => { const t = Math.max(0, Math.min(1, x)); return t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2 }
+  const at = t => [0, 1].map(k => (1 - t) ** 3 * p[k] + 3 * t * (1 - t) ** 2 * q[k] + 3 * t * t * (1 - t) * r[k] + t ** 3 * s[k])
+  const head = ease(f / THERE), tail = ease((f - .35) / .65), fade = g.createLinearGradient(...at(tail), ...at(head))
+  fade.addColorStop(0, SAYING(0))
+  fade.addColorStop(1, SAYING(.9))
+  g.strokeStyle = fade
+  g.lineWidth = 1.6
   g.beginPath()
-  g.moveTo(...p)
-  g.bezierCurveTo(...q, ...r, ...s)
+  for (let i = 0; i <= 24; i++) g.lineTo(...at(tail + (head - tail) * i / 24))
   g.stroke()
-  g.globalAlpha = 1
-  if (f <= 1) { g.beginPath(); g.arc(at(0), at(1), size, 0, TAU); g.fill() }
-  return true
+  if (head === 1) return
+  g.fillStyle = SAYING(1)
+  g.beginPath()
+  g.arc(...at(head), 2.4, 0, TAU)
+  g.fill()
+}
+function heard(g, n, f) {
+  g.strokeStyle = SAYING(.9 * (1 - f) ** 1.5)
+  g.lineWidth = 1.4
+  g.beginPath()
+  g.arc(n.x, n.y, n.size + 2 + (1 - (1 - f) ** 3) * n.size, 0, TAU)
+  g.stroke()
 }
 // From one picture into another
 function link(g, a, b) {
@@ -2031,7 +2040,8 @@ function link(g, a, b) {
 // where everything stands
 
 const stage = $("stage"), [ink, light] = ["ink", "light"].map(id => $(id).getContext("2d")), pen = document.createElement("canvas").getContext("2d")
-const places = new Map(), seats = new Map(), flying = [], lain = new Map()  // where everybody was seen last; of each agent his tasks; what is on its way
+const places = new Map(), seats = new Map(), lain = new Map()  // where everybody was seen last; of each agent his tasks
+const flying = [], rings = new Map()  // messages on their way; who has just heard one, and since when
 let where = 0, laid = "", glide = 0, turning = 0, lately = 0, high = 0  // where the tasks end, see `lay`; since when they move to new places
 let spots = new Map(), held = new Map(), kinds = new Map(), shown = new Map(), pictures = [], cards = [], plates = [], laws = [], pairs = [], lit = null
 pen.font = '13px -apple-system, system-ui, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif'
@@ -2208,7 +2218,7 @@ function seat(name, t) {
 }
 function lid(id) {
   const p = plates.find(p => p.id === id) || cards.flatMap(r => r.plates).find(p => p.id === id)
-  return p && {x: p.x + (p.pad || 0) + 12, y: p.y + 15, size: 4, side: where > 0}
+  return p && {x: p.x + (p.pad || 0) + 12, y: p.y + 15, size: 4}
 }
 
 // What is drawn once: the lines, and who is not at work
@@ -2280,7 +2290,7 @@ function wake() { turning ||= requestAnimationFrame(frame) }
 function frame(ms) {
   turning = 0
   if (document.hidden || !$("list").hidden) return
-  const quick = glide || flying.length || played
+  const quick = glide || flying.length || rings.size || played
   if (!quick && ms - lately < 42) return wake()
   lately = ms
   if (played) tick(ms)
@@ -2303,9 +2313,18 @@ function frame(ms) {
     light.globalAlpha = 1
   }
   if (some) shine(light)
-  for (let i = flying.length; i--;) {  // where the two are now: everybody may have moved since it left
-    const {ends, at, tint, size} = flying[i], [a, b] = ends()
-    if (!a || !b || a === b || !spark(light, a, b, (ms - at) / 1100, tint, size)) flying.splice(i, 1)
+  let air = 0
+  for (const m of flying.splice(0)) {  // where the two are now: everybody may have moved since it left
+    const a = seat(m.from, m.t), b = seat(m.to, m.t), f = (ms - m.at) / WAY
+    if (!a || !b || a === b) continue
+    if (f >= 0) m.seen ??= air < AIR
+    if (m.seen) { air++; message(light, a, b, Math.min(f, 1)) }
+    if (f >= THERE && !m.there) { m.there = true; rings.set(b.id, ms) }
+    if (f < (m.seen === false ? THERE : 1)) flying.push(m)
+  }
+  for (const [id, at] of rings) {
+    const n = spots.get(id), f = (ms - at) / RING
+    n && f < 1 ? heard(light, n, f) : rings.delete(id)
   }
   if (quick || !calm.matches && busy.length) wake()
 }
@@ -2357,12 +2376,13 @@ function shine(g) {
     g.stroke()
   }
 }
-// What was said and what was used between two moments goes from one to the other.
+// What was said between two moments goes from one to the other, one after the other as it was said. The news come once a second, so the last is at most
+// as late as that. If much is said at once only some of it is seen on its way, and the rest where it arrives.
+const AIR = 12  // so many are seen at once
 function fly(from, to) {
-  const late = list => list.slice(upto(list, from) + 1, upto(list, to) + 1).slice(-10), at = performance.now()
+  const late = past.told.slice(upto(past.told, from) + 1, upto(past.told, to) + 1).filter(([, who]) => who), now = performance.now()
   if (calm.matches) return
-  for (const [t, a, b] of late(past.told)) if (a) flying.push({ends: () => [seat(a, t), seat(b, t)], at, tint: "#cfe2ff", size: 2.6})
-  for (const [t, a, id] of late(past.used)) flying.push({ends: () => [seat(a, t), lid(id)], at, tint: "#7fb2ff", size: 2})
+  for (const [t, from, to] of late) flying.push({from, to, t, at: now + Math.min(900, (t - late[0][0]) * 1000)})
   wake()
 }
 

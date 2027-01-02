@@ -3,14 +3,12 @@ import fcntl
 import json
 import sqlite3
 import time
-from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import now
 from .graph import Graph, Scope, abouts, graph, places
 from .store import Store
-from .things import kind
 
 STATES = ("asking", "held", "trouble", "working", "waiting", "queued", "paused", "gaveup", "dropped", "done")  # of an agent, those who need you first
 ABOUT = ("command", "filePath", "path", "pattern", "query", "url", "description", "prompt", "code")  # what tells most in the input of a tool
@@ -122,7 +120,7 @@ def _at(s: Store) -> tuple[Look, list[sqlite3.Row], dict[int, dict], dict[str, S
     calls: list[sqlite3.Row] = []
     this, gone = s.know("number") or 0, set()
     by = {f"job:{j['id']}": j["by"] for j in s.all("select id, by from jobs")}
-    for c in s.all("""select id, agent, state, root, place, prev, taken, task, uses, made, told, ended, substr(result, 1, 400) as result,
+    for c in s.all("""select id, agent, state, root, place, taken, task, uses, inside, made, told, ended, substr(result, 1, 400) as result,
                       state='open' and root like 'tool:%' as once,
                       (select json_group_array(json_array(key, type, substr(value, 1, 240))) from json_each(args)
                        where type!='null' and value not in ('', '[]', '{}')) as given from calls order by id"""):
@@ -191,32 +189,16 @@ def past(s: Store, after: tuple[int, int, int] = (0, 0, 0)) -> tuple[list[list],
                           ('state', 'does', 'tool', 'text', 'spent', 'done', 'gaveup', 'begins', 'ends', 'refused') order by id""", after[0])
         told = s.all("select n, made, agent, sender, substr(text, 1, 240) as text from messages where n>? and kind='tell'", after[1])
         asked = s.all("select id, made, agent from calls where id>? and agent!=''", after[2])
-        whose = _whose(s)
     out = [[c["made"], "asked", c["agent"]] for c in asked]
     out += [[m["made"], "told", m["agent"], m["sender"], " ".join(m["text"].split())] for m in told]
     for e in events:
         d = json.loads(e["data"])
         if e["kind"] in ("does", "tool", "text"):
-            used = e["kind"] == "tool" and (d.get("shared") or whose(e["agent"], d["name"]))
-            out.append([e["at"], "does", e["agent"], _line(e, run, folders[e["agent"]]), *([used] if used else [])])
+            out.append([e["at"], "does", e["agent"], _line(e, run, folders[e["agent"]]), *([d["shared"]] if e["kind"] == "tool" else [])])
         elif e["kind"] != "refused" or d.get("rule"):  # or a tool did not take what it was given
             out.append([e["at"], e["kind"], e["agent"], *(d[k] for k in {"state": ["state"], "spent": ["tokens"], "refused": ["rule"]}.get(e["kind"], ()))])
     last = [max([old, *(r[0] for r in rows)]) for old, rows in zip(after, (events, told, asked))]
     return sorted(out, key=lambda r: r[0]), (last[0], last[1], last[2])
-
-
-def _whose(s: Store):
-    "Whose tool it was, for runs in which that was not written down yet: that of an object with this name, made on the same branch."
-    objects, places = defaultdict(list), {}
-    for r in s.all("select distinct shared from pieces order by shared"):
-        objects[kind(r["shared"]).lower()].append(r["shared"])
-
-    def whose(agent: str, tool: str) -> str:
-        near = next((ids for name, ids in objects.items() if tool.startswith(name + "_")), [""])
-        if len(near) > 1 and not places:
-            places.update((c["agent"], c["place"]) for c in s.all("select agent, place from calls where agent!='' order by id desc"))
-        return near[0] if len(near) == 1 else next((id for id in near if places.get(agent, "").startswith(id.rpartition("/")[0] + "/")), "")
-    return whose
 
 
 def person(s: Store, name: str) -> sqlite3.Row:
@@ -230,7 +212,7 @@ def person(s: Store, name: str) -> sqlite3.Row:
 def story(s: Store, name: str, last: int = 400) -> list[dict]:
     "All that happened to an agent, in order. kind: told, does, tool, text, human, asks, waits, refused, failed, retry, trouble, error, done, gaveup."
     out = [{"at": m["made"], "kind": "told", "what": m["sender"], "text": m["text"]} for m in s.all("select * from messages where agent=?", name)]
-    for e in s.all("select * from events where agent=? and kind not in ('state', 'spent', 'inside') order by id desc limit ?", name, last):
+    for e in s.all("select * from events where agent=? and kind not in ('state', 'spent') order by id desc limit ?", name, last):
         d = json.loads(e["data"])
         if e["kind"] in ("does", "tool"):
             text = json.dumps(d.get("input", d.get("args")), ensure_ascii=False) + (f"\n-> {d['result']}" if d.get("result") else "")

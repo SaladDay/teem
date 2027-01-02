@@ -173,19 +173,20 @@ class Rows:
         rows = [r for r in self.store.all(f"select * from calls where key=? and root=? and {who} and state!='replaced' order by place!=?, id",
                                           key, b.root, *is_it, b.path) if r["id"] not in self.taken]
         row = next((r for r in rows if r["state"] == "open" or not self.outdated(r, b, shares)), None)
+        stands = {"place": b.path, "by": step and step.by, "taken": self.run.number, "inside": json.dumps(
+            {"scope": self.where(around), "rules": self.numbers([rule(p) for p in agent.principles]), "after": sorted(b.last)})}
         if not row:
             with self.store.together():
                 if rows and rows[0]["place"] == b.path:
                     self.replace(rows[0]["id"])
                 name = self.staff(agent, around, b)
                 prev = self.store.one("select max(id) m from calls where agent=?", name)["m"] if kept else agent._row
-                id = self.store.add("calls", key=key, root=b.root, place=b.path, by=step and step.by, agent=name, prev=prev, task=task.__qualname__,
-                                    args=dumps(stored), uses=json.dumps(came_from), taken=self.run.number, made=self.time())
-                self.store.event("inside", name, call=id, scope=self.where(around), rules=self.numbers([rule(p) for p in agent.principles]), after=sorted(b.last))
+                id = self.store.add("calls", key=key, root=b.root, agent=name, prev=prev, task=task.__qualname__, args=dumps(stored),
+                                    uses=json.dumps(came_from), made=self.time(), **stands)
         else:
             id = row["id"]
             with self.store.together():
-                self.store.set("calls", id, place=b.path, by=step and step.by, taken=self.run.number)
+                self.store.set("calls", id, **stands)
                 if row["state"] == "open":
                     agent.name, agent._row = row["agent"], id
                     self.store.set("calls", id, agent=(name := self.staff(agent, around, b)))  # another one if it has gone on to other tasks since

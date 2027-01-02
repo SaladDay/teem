@@ -724,7 +724,7 @@ def test_what_they_share_is_told_to_the_page(tmp_path):
     go(flow(), tmp_path)
     store = Store(tmp_path / "run.db")
     [(id, shelf)], rows = things(store).items(), past(store)[0]
-    assert (id, shelf.kind, shelf.branch) == ("flow/Shelf:4f53cd#0", "Shelf", "")
+    assert (id, shelf.kind) == ("flow/Shelf:4f53cd#0", "Shelf")
     assert {k: (e.state, e.who, e.ups, e.lost) for k, e in shelf.entries.items()} == {
         "goal": ("queued", [], ["left", "right"], 0), "left": ("done", ["prover-1"], [], 1), "right": ("done", ["prover-2"], [], 0)}
     assert shelf.entries["left"].said["tries"] == [{"of": "left", "state": "failed"}, {"of": "left", "state": "won"}]

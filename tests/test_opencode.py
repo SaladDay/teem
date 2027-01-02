@@ -579,8 +579,7 @@ async def test_providers_and_keys_of_the_user(user, tmp_path, monkeypatch):
 
     writer.close()
     database.unlink()
-    (database.parent / "auth.json").write_text('{"anthropic": {"type": "api", "key": "FROM-AUTH-JSON"}, "openai": {"type": "oauth"}}')
-    assert _users_keys(home) == ({"anthropic": {"type": "key", "key": "FROM-AUTH-JSON"}}, {"provider": "random"})
+    assert _users_keys(home) == ({}, {"provider": "random"})
 
 
 @pytest.mark.parametrize(("answer", "then"), [("false", False), ('"exa"', {"provider": "exa"})])

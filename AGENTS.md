@@ -23,6 +23,7 @@ Rules
 - A bug fix has one test that fails without it. Do not write tests for what the type checker or an existing test already covers.
 - All Python in the READMEs and the guides is run by `tests/test_examples.py`. Keep it so.
 - The page knows no form of program. It has four kinds of blocks and a few rules for setting them (DESIGN.md): a picture that is not good is a rule to repair, never a case to add.
+- Before 1.0 nothing is kept for older versions. If the tables change, raise `VERSION` and delete what read the old ones.
 - Prefer deleting to adding. Comments say why, not what. Plain words, in the README too.
 - The code works on Python 3.11 and is meant to work on macOS: no `/proc`, no GNU-only commands.
 - If you change what users notice: both guides, both READMEs if it is in there, CHANGELOG.md. If you change how it works inside: DESIGN.md.

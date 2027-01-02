@@ -65,7 +65,7 @@ class Run:
     def thing(self, kind="Board", entries=()):
         "`entries`: title, state, who, and the titles of those it rests on."
         id = f"flow/{kind}:{len(self.all['things'])}"
-        self.all["things"][id] = vars(Thing(kind, "", "", {title: vars(Entry(title, state, [who], list(ups))) for title, state, who, ups in entries}))
+        self.all["things"][id] = vars(Thing(kind, "", {title: vars(Entry(title, state, [who], list(ups))) for title, state, who, ups in entries}))
         return id
 
 
@@ -585,12 +585,12 @@ def test_any_moment_of_the_past_can_be_seen_again():
     run.add(who="a", made=1, told=2, ended=5), run.add(who="b", made=5, told=6, ended=60, state="gaveup")
     was, past, time, busy = js("""const past = nothing(), list = points(all)
         for (const r of rows) remember(past, [r])  // it comes in pieces
-        const ran = clockwork(past), {told, used} = past, refused = past.of.get("b").refused
-        return [Object.fromEntries([.5, 1, 3.5, 5.5, 9, 52, 99].map(t => [t, list.map(n => stood(n, past, t))])), {ran: past.ran, told, used, refused},
+        const ran = clockwork(past), {told} = past, refused = past.of.get("b").refused
+        return [Object.fromEntries([.5, 1, 3.5, 5.5, 9, 52, 99].map(t => [t, list.map(n => stood(n, past, t))])), {ran: past.ran, told, refused},
           [[0, 8, 20, 50, 62].map(ran), [0, 7, 12].map(s => moment(past, s, 62))], pulse(past, ran, 62, 19)]""", run, rows=rows)
     assert was == {"0.5": ["", ""], "1": ["queued", ""], "3.5": ["working", ""], "5.5": ["done", "queued"], "9": ["done", "paused"],
                    "52": ["done", "working"], "99": ["done", "gaveup"]}
-    assert past == {"ran": [[1, 8], [50, 62]], "told": [[7, "a", "b"]], "used": [], "refused": [[55, "Be kind."]]}
+    assert past == {"ran": [[1, 8], [50, 62]], "told": [[7, "a", "b"]], "refused": [[55, "Be kind."]]}
     assert time == [[0, 7, 7, 7, 19], [1, 8, 55]]  # between two runs of it there is no time
     assert [round(x, 1) for x in busy] == [0, 1, 1, 1, 0, 1, 1, 0, *[1] * 9, 0, 0]
 
