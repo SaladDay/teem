@@ -256,6 +256,22 @@ async def lead(goal: str) -> str:
 
 对象有 `ended(job)` 方法的话，做完时执行的就是它，不再自动告诉派活的：`job.result` 或 `job.error` 是结果，`job.who` 是谁做的，`job.by` 是替谁做的。调用 `super().ended(job)` 就照常告诉。
 
+工具可以以后再给。从下一个任务开始就有，人还是同一个，记得之前的一切：
+
+```python
+class Office(Team):
+    """为你做事的人，其中有些也能自己招人。"""
+
+    @tool
+    def promote(self, name: str, part: str):
+        """让他负责更大的一块。从现在起他可以自己招人。"""
+        worker = self.people[name]
+        worker.uses = [*worker.uses, Office]
+        start(worker.build, part)
+```
+
+任务做到一半，工具不会变。要中途才放开的，一开始就给他，先让它拒绝：工具用 `caller()` 知道是谁在调用，还不允许的就抛出 `ValueError`。放开以后，用 `tell` 告诉他一声。
+
 ## 能检查的规矩
 
 规矩是智能体始终记着的一段文字。带上检查函数，每个结果都要通过它：

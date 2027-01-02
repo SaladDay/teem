@@ -256,6 +256,22 @@ An agent cannot deliver while work it has started is going on. `start()` returns
 
 A method `ended(job)` runs instead of telling the caller: `job.result` or `job.error` says how it ended, `job.who` who did it, `job.by` for whom. `super().ended(job)` tells them.
 
+Somebody can be given more tools later. They have them from their next task on, and are still the same one with the same memory:
+
+```python
+class Office(Team):
+    """People who work for you. Some of them can hire others as well."""
+
+    @tool
+    def promote(self, name: str, part: str):
+        """Give somebody a larger part. From now on they can hire people themselves."""
+        worker = self.people[name]
+        worker.uses = [*worker.uses, Office]
+        start(worker.build, part)
+```
+
+In the middle of a task the tools stay as they are. What is to be allowed only then is there from the beginning and refuses: a tool knows its `caller()` and can raise a `ValueError` until that one may use it. Tell them when it is so.
+
 ## Rules that are checked
 
 A principle is a text the agent always has in mind. With a check, every result has to pass it:

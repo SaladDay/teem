@@ -423,6 +423,54 @@ def test_one_who_is_hired_can_be_told_who_he_is(tmp_path):
         type("Odd", (Worker,), {"role": "You sing."})
 
 
+class Chief(Shared):
+    "People of yours."
+
+    def __init__(self):
+        self.ann = Worker()
+
+    @tool
+    def hire(self, part: str):
+        "Ann builds it. She cannot hire."
+        start(self.ann.build, part)
+
+    @tool
+    def promote(self, part: str):
+        "Ann builds it. From now on she can hire."
+        self.ann.uses = [Chief]
+        start(self.ann.build, part)
+
+
+class Head(Agent):
+    harness = h
+    uses = [Chief]
+
+    @task
+    async def lead(self, goal: str) -> str:
+        "Reach the goal."
+
+
+def test_somebody_gets_a_tool_with_the_next_task(tmp_path):
+    had = {}
+
+    @h.plays
+    def brain(t):
+        if "Accepted" in "".join(t.results):
+            return "ok"
+        if t.name.startswith("worker"):
+            had[re.findall("part: (.*)", t.heard)[-1]] = t.name, t.has("chief_hire")
+            return submit("build", "x")
+        calls, over = [Call("chief_hire", {"part": "door"}), Call("chief_promote", {"part": "house"})], t.heard.count(" is over (")
+        return calls[len(t.all_results)] if over == len(t.all_results) < 2 else submit("lead", "done") if over == 2 else "I wait."
+
+    async def flow():
+        with scope(Chief()):
+            return await Head().lead("x")
+    for _ in range(2):  # and the next run asks nobody
+        assert go(flow(), tmp_path) == "done" and had == {"door": ("worker-1", False), "house": ("worker-1", True)}
+    assert h.count("started", "worker-1") == 2
+
+
 # one that knows what another one knows
 
 
