@@ -113,7 +113,7 @@ def test_steps_come_in_the_same_order_as_agents(tmp_path, asked):
     async def fetch(url: str) -> str:
         "Get it."
         asked.append(url)
-        await asyncio.sleep(.1)
+        await until(lambda: rows(tmp_path, "select 1 from calls where state='done' and args like '%quick%'"))
         return f"the page of {url}"
 
     async def flow():
