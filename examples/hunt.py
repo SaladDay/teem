@@ -36,6 +36,9 @@ class Leads(Shared):
     def tools(self):  # what agents get. The others are for the flow
         return [self.add, self.show]
 
+    def shown(self):  # what the page gets, with a state that it understands
+        return [{"what": x.what, "by": x.by, "state": "open" if x.seat < 0 else "running" if x.result is None else "done"} for x in self.leads]
+
     @tool
     def add(self, what: str) -> str:
         "Put a lead on the list. Look at the list first: nothing should be followed twice."

@@ -521,7 +521,8 @@ async def test_providers_and_keys_of_the_user(user, tmp_path, monkeypatch):
         return web.json_response({"type": "error", "error": {"type": "invalid_request_error", "message": "enough"}}, status=400)
 
     def files():
-        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in user.rglob("*") if p.is_file()}
+        "All but the file in which SQLite keeps who reads the database: on macOS every reader touches it."
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in user.rglob("*") if p.is_file() and not p.name.endswith("-shm")}
 
     database = user / ".local/share/opencode/opencode.db"
     writer = sqlite3.connect(database)  # stays open, so the rows are only in the -wal file, as with an OpenCode at work

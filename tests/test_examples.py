@@ -103,7 +103,87 @@ def test_the_first_program_of_the_readme(name, play, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("name", ["README.md", "README.zh.md"])
-def test_every_snippet_of_the_readme(name, tmp_path, monkeypatch):
+def test_more_files_cost_only_the_new_ones(name, play, tmp_path, capsys):
+    (tmp_path / "bugs.py").write_text(blocks(name)[0], encoding="utf-8")
+    for file in ("shop.py", "cart.py"):
+        (tmp_path / file).write_text(file)
+    play(tmp_path / "bugs.py", readme, "shop.py")
+    h.plays(readme)
+    sys.argv.append("cart.py")
+    runpy.run_path(str(tmp_path / "bugs.py"), run_name="__main__")
+    assert capsys.readouterr().out == "shop.py: a bug\n" and h.count("started") == 1
+
+
+FORMS = """
+class Board(Shared):
+    def __init__(self, topic): ...
+class Team(Shared):
+    @tool
+    def hire(self, part: str):
+        "Somebody new does it."
+        start(Worker.build, part)
+class Writer(Agent):
+    @task
+    async def draft(self, topic: str) -> str: "Write."
+    @task
+    async def revise(self, problem: str) -> str: "Change it."
+class Editor(Agent):
+    @task
+    async def edit(self, text: str) -> str: "Edit."
+class Critic(Agent):
+    @task
+    async def review(self, text: str) -> str | None: "What is wrong?"
+class Worker(Agent):
+    @task
+    async def build(self, way: str) -> str: "Build."
+class Member(Agent):
+    uses = [Board]
+    @task
+    async def look_into(self, part: str) -> str: "Look."
+class Lead(Agent):
+    uses = [Team]
+    @task
+    async def reach(self, goal: str) -> str: "Reach it."
+topic, goal, bug, ways, parts, writer, scout = "tides", "a house", "a bug", ("a", "b"), ("roof", "door"), Writer(), Worker()
+"""
+
+
+def forms(t):
+    "The first review finds something, the second nothing."
+    if t.results:
+        return "ok"
+    task = re.findall(r"teem_submit_(\w+)", t.heard)[-1]
+    return submit(task, {"happens": True, "find": [], "review": "too long" if t.name == "critic-1" else None}.get(task, f"{t.name} did it"))
+
+
+@pytest.mark.parametrize("name", ["README.md", "README.zh.md"])
+def test_the_ways_of_working_in_the_readme(name, tmp_path, monkeypatch):
+    rows = re.findall(r"^\| [^|]+ \| `(.+)` \|$", (ROOT / name).read_text(encoding="utf-8"), re.MULTILINE)
+    space = types.ModuleType("forms")
+    monkeypatch.setitem(sys.modules, "forms", space)
+    monkeypatch.setattr(Agent, "harness", h)
+    monkeypatch.chdir(tmp_path)
+    Path("shop.py").write_text("good")
+    first = blocks(name)[0]
+    exec(first[:first.index("\n\nprint(")] + "\nfrom teem import *\n" + FORMS, vars(space))
+
+    async def flow():
+        space.file, space.text = teem.File("shop.py"), await space.writer.draft("tides")
+        space.files = [space.file]
+        await space.scout.build("look around")
+        for row in rows:
+            waits = eval(compile(row, row, "exec", ast.PyCF_ALLOW_TOP_LEVEL_AWAIT), vars(space))
+            if inspect.isawaitable(waits):
+                await waits
+        return space.text
+    h.plays(forms)
+    assert len(rows) == 7 and go(flow(), tmp_path / "run") == "writer-1 did it"
+    assert sorted(a.kind for a in teem.look(tmp_path / "run").agents) == [
+        *["Critic"] * 2, "Editor", "Lead", *["Member"] * 2, "Reader", *["Skeptic"] * 3, *["Worker"] * 3, *["Writer"] * 2]
+
+
+@pytest.mark.parametrize("name", ["docs/guide.md", "docs/guide.zh.md"])
+def test_every_snippet_of_the_guide(name, tmp_path, monkeypatch):
     space = types.ModuleType("readme")
     monkeypatch.setitem(sys.modules, "readme", space)
     monkeypatch.setattr(Agent, "harness", h)
@@ -111,12 +191,12 @@ def test_every_snippet_of_the_readme(name, tmp_path, monkeypatch):
     subprocess.run("git init -q; echo 1 > numbers.csv; echo bad > shop.py; git add .; git -c user.name=a -c user.email=a@example.invalid commit -qm x; "
                    "echo 2 > numbers.csv", shell=True, check=True)
     exec("import asyncio, subprocess, sys\nfrom collections import Counter\nfrom contextlib import suppress\nfrom pathlib import Path\nfrom teem import *", vars(space))
-    first, *others = blocks(name)
+    first, others = blocks("README.md")[0], blocks(name)
     exec(first[:first.index("\n\nprint(")], vars(space))
 
     async def flow():
         for n, block in enumerate(others):
-            waits = eval(compile(block, f"{name}, snippet {n + 2}", "exec", ast.PyCF_ALLOW_TOP_LEVEL_AWAIT), vars(space))
+            waits = eval(compile(block, f"{name}, snippet {n + 1}", "exec", ast.PyCF_ALLOW_TOP_LEVEL_AWAIT), vars(space))
             if inspect.isawaitable(waits):
                 await waits
         return [*space.words], space.changed("HEAD"), space.ready, await space.lead("a house")

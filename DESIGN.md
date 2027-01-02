@@ -1,6 +1,6 @@
 # How it works inside
 
-For people who change the code. What users see is in the README.
+For people who change the code. What users see is in the README and in [docs/guide.md](docs/guide.md).
 
 | File | What it does |
 |---|---|
@@ -15,6 +15,7 @@ For people who change the code. What users see is in the README.
 | `tools.py` | the tools of the agents over MCP. Only the protocol |
 | `harness.py` | what a run needs of the program its agents live in, and `OpenCode` |
 | `look.py`, `cli.py`, `web/` | how a run stands. They only read |
+| `graph.py`, `things.py`, `sketch.py` | for the page: how the tasks hang together, what is in the shared objects, and what the flow is going to do |
 | `now.py` | context variables: in which run, for whom, on which line the running code is |
 
 ## Rules that hold everywhere
@@ -176,7 +177,8 @@ standard input does (`--stdio`), so together with the program, however that ends
 
 WAL, `user_version = store.VERSION`; another version is refused. Change the number with the tables.
 
-    meta(k, v)               number, state, started, stopped, began (moved on by the time in which it did not run), error, asked, result
+    meta(k, v)               number, state, started, stopped, began (moved on by the time in which it did not run), error, asked, result;
+                             only to look at: scopes, rules, plan, last (the calls whose work the flow has returned, or that ended it)
     agents(name, cls, harness, model, folder, session, fork, parent, state, note, since, heard, tokens, cost)
     calls(id, key, root, place, by, agent, prev, task, args, state, result, checks, uses, joined, born, taken, made, told, ended)
     jobs(id, shared, scope, by, fn, args, state, agent)
@@ -190,16 +192,42 @@ WAL, `user_version = store.VERSION`; another version is refused. Change the numb
 - `agents`: `queued`, `working`, `waiting`, `asking`, `held`, `trouble`, `idle`. `heard` older than `meta.started`: this run has not taken it up. `folder` is relative to the run's.
 - `messages`: `new`, `saying`, `sent`. Kinds: `opening`, `tell`, `remind`, `again`.
 - `jobs`: `open`, `done`, `failed`, `stopped`.
+- `events`: what has happened, only for looking back. `begins` and `ends` are those of the program, a kill leaves no `ends`. `spent`: the tokens of one request to the model.
+  `inside`: where a call was made: its scope, the rules of its agent, and which calls were over when the flow went on to it.
+- `pieces`: `n` -1 is what the program has made and nobody changed yet, and the attribute `shown()` what the object wants to show. Both are only looked at.
 
 Beside it in the run's folder: `lock` (held as long as the run lives), `agents/<name>/`, `files/<sha256>`, `skills/`, `home/<harness>/`.
 
 ## Looking
 
 `look.py` turns the tables into a `Look`. The command line, the page and `look()` all use it; whoever is alive is told by the lock. The page gets one feed, `/teem/run`: everything, then once a
-second what has changed. `/teem/agent/<name>` has one agent. All other paths go on to the harness with its password added, so one port is enough. The key in the address becomes a
+second what has changed, and as `event: past` what has happened (`past()` in `look.py`), so that it can draw any moment. `/teem/agent/<name>` has one agent. All other paths go on to the harness with its password added, so one port is enough. The key in the address becomes a
 cookie, and nothing is answered without it. Cookies do not tell ports apart, so each page has a host name of its own, `teem-<random>.localhost`.
+
+## The picture
+
+A program can take any form, so the page knows none. Everything in the picture is a block of one of four kinds:
+
+| Block | What it is | Who finds it |
+|---|---|---|
+| task, a round sign | what one agent was asked for once | `graph.py`, from `calls` and the events `inside` |
+| entry, a square one | a note, a job, a theorem in a shared object | `things.py`, from the attributes alone: no class of the program is loaded |
+| room, a frame | a scope, with all who were called in it, what they share, and its rules | `graph.py`, from `meta.scopes` |
+| knot, not seen | where lines that would say the same meet | the page |
+
+The rules for setting them:
+
+- What came after something stands below it. What went on at the same time stands beside it, and so does what has nothing to do with it.
+- Who shares something stands in one room with it, and a room is set like any other block. What more than half of all share lies open on the page: a frame would only say who has no part in it.
+- What several have in common is drawn once: lines that meet, a rule above those who work under it, the name of a step at the left edge.
+- All signs are of one size, the largest for which there is room, and stand on one grid. Words come after that: for all, or for the few who have something to say. The others have theirs on a click.
+- The whole picture fits the window. Of the ways to do that (`arrange()`) the one wins that gives up least, and it stays until another one is clearly better. Who stood beside each other stays so.
+- What is still to come is drawn dotted from the beginning. `sketch.py` reads the source of the flow before it starts: steps, rooms, loops, what may be left out. It runs nothing of the program,
+  and whatever it does not understand is missing in the picture. What is in the same loop happens as often: if there are three squads, three reviews are planned.
+
+In `web/index.html` the part `<script id="plan">` calculates all of this without touching the page, so the tests run it with node. The rest draws it: lines and signs on a canvas, words as elements.
 
 ## Tests
 
 `tests/pretend.py` is a harness without a program: a Python function plays the model. `tests/fake.py` is a model behind the real OpenCode, for `test_opencode.py` and `test_whole.py`; these are
-skipped if there is no OpenCode. `test_examples.py` runs all examples and all Python in the READMEs.
+skipped if there is no OpenCode. `test_examples.py` runs all examples and all Python in the READMEs and the guides.

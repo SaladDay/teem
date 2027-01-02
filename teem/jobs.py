@@ -77,6 +77,7 @@ class Jobs:
         ctx = self.run.contexts[row["by"]].copy()
         b = now.Branch(f"job:{id}", f"job:{id}", starter)
         b.after(ctx[now.BRANCH].news)
+        b.last = b.base = ctx[now.BRANCH].last
         ctx.run(now.BRANCH.set, b)
         if row["fn"].startswith(":"):  # like a tool of whoever has started it
             ctx.run(now.CALLER.set, Who(starter or "flow"))

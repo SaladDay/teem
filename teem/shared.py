@@ -15,12 +15,13 @@ from pathlib import Path
 
 from . import now
 from .agent import Agent
-from .values import Spec, Who, digest, source
+from .values import Spec, Who, digest, plain, source
 
 F = typing.TypeVar("F", bound=Callable)
 P = typing.ParamSpec("P")
 A = typing.TypeVar("A")
 CUT = 500  # long lists and dicts are stored in pieces of this many entries
+SHOWN = "shown()"  # kept beside the attributes, for the page
 
 
 def caller() -> Who:
@@ -134,6 +135,10 @@ class Shared:
     def tools(self) -> list[Callable]:
         return [getattr(self, n) for n in dir(type(self)) if hasattr(getattr(type(self), n), "_tool")]
 
+    def shown(self) -> typing.Any:
+        """What the page shows of this object, in place of its attributes: lists and dicts of entries. It is asked again after every change.
+        In an entry `state`, names of agents, and keys of other entries of the same list are recognized."""
+
     def joined(self, who: Who) -> str | None | Awaitable[str | None]:
         "Somebody that uses this starts a task. The text is told to them."
 
@@ -160,17 +165,31 @@ class Shared:
         self._id = id
         self._first = self._pickles()
         self._saved = {k: _hashes(v) for k, v in self._first.items()}
-        for k in [r["attr"] for r in store.all("select distinct attr from pieces where shared=?", id)]:
+        with store.together():
+            for k, v in self._first.items():  # -1: as the program has made it, only to look at
+                if len(v[0][1]) < 1 << 20:
+                    store.db.execute("insert or replace into pieces values(?,?,-1,?,?)", (id, k, *v[0]))
+        for k in [r["attr"] for r in store.all("select distinct attr from pieces where shared=? and n>=0 and attr!=?", id, SHOWN)]:
             given = getattr(self, k, None)
             self._load(store, k)
             if isinstance(given, Agent):  # the flow has it in its hand, and may have used it already
                 setattr(self, k, given if given.name else _back(given, getattr(self, k)))
+        self._show(store)
 
     def _load(self, store, attr: str):
-        rows = store.all("select kind, data from pieces where shared=? and attr=? order by n", self._id, attr)
+        rows = store.all("select kind, data from pieces where shared=? and attr=? and n>=0 order by n", self._id, attr)
         setattr(self, attr, _join([(r["kind"], r["data"]) for r in rows]))
         self._saved[attr] = _hashes([(r["kind"], r["data"]) for r in rows])
         self._first.pop(attr, None)
+
+    def _show(self, store):
+        "What is only for the eye must not stop a run."
+        if type(self).shown is not Shared.shown:
+            try:
+                data = pickle.dumps(plain(self.shown()), 5)
+            except Exception as e:
+                data = pickle.dumps(f"{type(e).__name__}: {e}", 5)
+            store.db.execute("insert or replace into pieces values(?,?,0,'',?)", (self._id, SHOWN, data))
 
     def _save(self, store) -> Callable[[], None] | None:
         "Write what changed, if anything. The returned function is called once that is committed."
@@ -185,6 +204,7 @@ class Shared:
                     store.db.execute("insert or replace into pieces values(?,?,?,?,?)", (self._id, k, n, kind, data))
             if len(old) > len(hashes):
                 store.db.execute("delete from pieces where shared=? and attr=? and n>=?", (self._id, k, len(hashes)))
+        self._show(store)
 
         def committed():
             self._saved.update(changed)

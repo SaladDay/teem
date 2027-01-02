@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from urllib.parse import urlencode
 
 import aiohttp
 import pretend
@@ -17,8 +18,9 @@ from aiohttp import web
 from pretend import Call, Pretend, TurnFailed, rows, state, submit, until
 
 from teem import Agent, File, Principle, Shared, cli, gather, look, run, scope, start, task, tool, turns
-from teem.look import at, person
+from teem.look import at, past, person
 from teem.store import Store
+from teem.things import entries, things
 from teem.web import Web
 
 h = Pretend("test_look")
@@ -206,14 +208,18 @@ class Page:
         async with self.http.get(path, **kw) as r:
             return r.status, await r.text()
 
-    async def news(self, n=1):
-        "The first parts of the feed."
-        got = []
+    async def news(self, n=1, event=b""):
+        "The first parts of the feed: how things stand, or with `past` what has happened."
+        got, kind = [], b""
         async with self.http.get("/teem/run") as r:
             async for line in r.content:
                 if line.startswith(b"id: "):
                     self.time = float(line[4:])
-                if line.startswith(b"data: "):
+                if line.startswith(b"event: "):
+                    kind = line[7:].strip()
+                if line == b"\n":
+                    kind = b""
+                if line.startswith(b"data: ") and kind == event:
                     got.append(json.loads(line[6:]))
                     if len(got) == n:
                         return got
@@ -263,20 +269,31 @@ def test_the_page_gets_the_graph_and_what_changes(tmp_path):
         await until(lambda: state(tmp_path, "worker-3") == "asking" and state(tmp_path, "worker-4") == "idle")
         async with Page(tmp_path) as page:
             await page.get(f"/?key={page.web.key}")
-            feed = asyncio.create_task(page.news(2))
+            feed = asyncio.gather(page.news(2), page.news(2, b"past"))
             await asyncio.sleep(.5)
             h.human("worker-3", "blue")
-            seen["feed"] = await feed
+            seen["feed"], seen["past"] = await feed
             assert abs(page.time - time.time()) < 5  # by this the page tells how long something takes, also on another computer
             seen["one"] = json.loads((await page.get("/teem/agent/worker-4"))[1])
         return await t
     go(main(), tmp_path)
     first, then = seen["feed"]
-    assert first[""]["state"] == "running" and first[""]["asked"] == {}
-    assert first["checker-1"]["sources"] == ["worker-2"] and first["worker-3"]["note"] == "Red or blue?" and first["worker-3"]["given"] == "ask"
-    assert first["worker-4"]["state"] == "gaveup" and [k for k in first if k.startswith("worker")] == [f"worker-{i}" for i in (1, 2, 3, 4)]
-    assert first["worker-1"]["result"] == '"a was built"' and first["worker-4"]["result"] == '"no <b>wood</b>"'
+    assert first["run"]["state"] == "running" and first["run"]["asked"] == {} and "things" not in first
+    assert [(p["kind"], p["task"]) for p in first["run"]["plan"]["steps"]][:2] == [("Worker", "Worker.build"), ("Checker", "Checker.check")]
+    assert then.keys() <= {"run", "agents", "tasks"} and "asked" not in then.get("run", {})  # only what has changed
+    assert [(t["who"], t["about"], t["state"]) for t in first["tasks"].values()] == [
+        ("worker-1", "a", "done"), ("worker-2", "b", "done"), ("checker-1", "", "done"), ("worker-3", "ask", "open"), ("worker-4", "bad", "gaveup")]
+    task = {t["who"]: {**t, "after": first["sets"].get(str(t["after"])) or t["after"]} for t in first["tasks"].values()}
+    assert {who: t["after"] for who, t in task.items()} == {"worker-1": [], "worker-2": [], "checker-1": ["1", "2"], "worker-3": ["3"], "worker-4": ["3"]}
+    assert task["checker-1"]["parts"] == ["2"] and task["worker-1"]["result"] == '"a was built"' and task["worker-4"]["result"] == '"no <b>wood</b>"'
+    first, then = first["agents"], then["agents"]
+    assert first["worker-3"]["note"] == "Red or blue?" and first["worker-4"]["state"] == "gaveup"
+    assert [k for k in first if k.startswith("worker")] == [f"worker-{i}" for i in (1, 2, 3, 4)]
     assert "worker-3" in then and "worker-1" not in then
+    first, then = ([[what, *more] for _, what, *more in rows] for rows in seen["past"])
+    assert first[:3] == [["anew"], ["begins", ""], ["asked", "worker-1"]] and ["asked", "checker-1"] in first
+    assert ["does", "worker-1", "read  a.txt"] in first and ["gaveup", "worker-4"] in first and ["state", "worker-3", "asking"] in first
+    assert then and {who for _, who, *_ in then} == {"worker-3"}  # only what is new
     assert seen["one"]["calls"][0]["args"] == {"part": "bad"} and seen["one"]["calls"][0]["result"] == "no <b>wood</b>"
     assert seen["one"]["story"][-1]["kind"] in ("gaveup", "text")
 
@@ -338,7 +355,7 @@ async def test_a_folder_that_was_deleted_and_run_again(tmp_path):
         s = Store(folder / "run.db", write=True)
         s.meta(started=1)
         s.add("agents", name=name, cls="W", folder="/x", heard=2)
-        s.add("calls", agent=name, task="W.do", args="{}", made=1)
+        s.add("calls", place="flow", agent=name, task="W.do", args="{}", made=1)
         s.close()
     made("old-1")
     async with Page(folder) as page:
@@ -347,17 +364,17 @@ async def test_a_folder_that_was_deleted_and_run_again(tmp_path):
         await asyncio.sleep(.3)
         made("new-1")
         for first, then in await asyncio.gather(*feeds):
-            assert "old-1" in first and then["new-1"]["name"] == "new-1" and then["old-1"] is None
+            assert "old-1" in first["agents"] and then["agents"]["new-1"]["name"] == "new-1" and then["agents"]["old-1"] is None
 
 
 async def test_numbers_that_are_none_and_a_long_story(tmp_path):
     s = Store(tmp_path / "run.db", write=True)
     s.meta(started=1, result={"accuracy": float("nan")}, state="done")
     s.add("agents", name="w-1", cls="W", folder="/x", session="s")
-    s.add("calls", agent="w-1", task="W.do", args=json.dumps({"rate": float("inf")}), state="done", result="NaN")
+    s.add("calls", place="flow", agent="w-1", task="W.do", args=json.dumps({"rate": float("inf")}), state="done", result="NaN")
     async with Page(tmp_path) as page:
         await page.get(f"/?key={page.web.key}")
-        assert (await page.news())[0][""]["result"] == {"accuracy": "NaN"}
+        assert (await page.news())[0]["run"]["result"] == {"accuracy": "NaN"}
         one = json.loads((await page.get("/teem/agent/w-1"))[1], parse_constant=pytest.fail)
         assert (one["calls"][0]["args"], one["calls"][0]["result"], one["cut"]) == ({"rate": "Infinity"}, "NaN", False)
         for i in range(401):
@@ -429,7 +446,7 @@ async def test_two_thousand_agents_are_read_quickly(tmp_path):
     loop = asyncio.get_running_loop()
     t = loop.time()
     out = page.look()
-    assert loop.time() - t < 1 and len(out) == 2001 and out["w-7"]["sources"] == ["w-6"] and len(json.dumps(out)) < 2_500_000
+    assert loop.time() - t < 1 and len(out["agents"]) == 2000 and out["tasks"]["8"]["parts"] == ["7"] and len(json.dumps(out)) < 2_500_000
 
 
 @pytest.mark.parametrize(("inputs", "titles"), [
@@ -636,6 +653,27 @@ def test_the_time_between_two_starts_is_nobodys_work(tmp_path):
     assert look(tmp_path).ended - look(tmp_path).started >= run.ended - run.started
 
 
+def test_what_has_happened_is_told_in_order_and_once(tmp_path):
+    async def flow():
+        return await Checker().check(await Worker().build("roof"))
+
+    def told(after=(0, 0, 0)):
+        store = Store(tmp_path / "run.db")
+        rows, known = past(store, after)
+        store.close()
+        assert [r[0] for r in rows] == sorted(r[0] for r in rows)
+        return [r[1:] for r in rows], known
+    h.plays(brain)
+    go(flow(), tmp_path)
+    rows, known = told()
+    assert rows[0] == ["begins", ""] and rows[-1] == ["ends", ""]
+    assert [r for r in rows if r[0] in ("asked", "done")] == [["asked", "worker-1"], ["done", "worker-1"], ["asked", "checker-1"], ["done", "checker-1"]]
+    for a in look(tmp_path).agents:
+        assert sum(r[2] for r in rows if r[:2] == ["spent", a.name]) == a.tokens > 0
+    go(flow(), tmp_path)
+    assert told(known)[0] == [["begins", ""], ["ends", ""]]  # nobody was asked
+
+
 def test_a_break_is_not_counted_twice_if_a_start_was_killed_at_once(tmp_path, monkeypatch):
     h.plays(lambda t: "ok" if t.results else submit("build", "built"))
     go(Worker().build("roof"), tmp_path)
@@ -645,3 +683,92 @@ def test_a_break_is_not_counted_twice_if_a_start_was_killed_at_once(tmp_path, mo
     monkeypatch.setattr(time, "time", lambda: t + 2000)
     go(Worker().build("roof"), tmp_path)
     assert 0 <= look(tmp_path).ended - look(tmp_path).started < 10
+
+
+class Shelf(Shared):
+    """Statements and proofs. A statement rests on others. Who proves one has its name as an input."""
+
+    def __init__(self):
+        self.stated, self.proofs, self.tries = {"goal": {"needs": ["left", "right"]}, "left": {"needs": []}, "right": {"needs": []}}, {}, []
+
+    @tool
+    def prove(self, name: str, proof: str) -> str:
+        """Hand in a proof."""
+        self.tries.append({"of": name, "state": "failed" if proof == "no" else "won"})
+        if proof != "no":
+            self.proofs[name] = proof * 50
+        return "no" if proof == "no" else "ok"
+
+
+class Prover(Agent):
+    harness = h
+    uses = [Shelf]
+
+    @task
+    async def go(self, name: str, hint: str) -> str:
+        "Prove it."
+
+
+def test_what_they_share_is_told_to_the_page(tmp_path):
+    def brain(t):
+        name, n = t.said.split("name: ")[-1].split()[0], len(t.results)
+        if n < 2:
+            return Call("shelf_prove", {"name": name, "proof": "no" if not n and name == "left" else "ok"})
+        return submit("go", "over") if n == 2 else "ok"
+
+    async def flow():
+        with scope(Shelf()):
+            await Prover().go("left", "a long hint for the left one")
+            return await Prover().go("right", "a long hint for the right one")
+    h.plays(brain)
+    go(flow(), tmp_path)
+    store = Store(tmp_path / "run.db")
+    [(id, shelf)], rows = things(store).items(), past(store)[0]
+    assert (id, shelf.kind, shelf.branch) == ("flow/Shelf:4f53cd#0", "Shelf", "")
+    assert {k: (e.state, e.who, e.ups, e.lost) for k, e in shelf.entries.items()} == {
+        "goal": ("queued", [], ["left", "right"], 0), "left": ("done", ["prover-1"], [], 1), "right": ("done", ["prover-2"], [], 0)}
+    assert shelf.entries["left"].said["tries"] == [{"of": "left", "state": "failed"}, {"of": "left", "state": "won"}]
+    assert [a.given for a in look(tmp_path).agents] == ["left", "right"]  # the short one of two that tell them apart
+    assert {r[4] for r in rows if r[1] == "does" and r[3].startswith("shelf_prove")} == {id}  # a tool says whose it was
+
+    async def asked():
+        async with Page(tmp_path) as page:
+            await page.get(f"/?key={page.web.key}")
+            [shown] = await page.news()
+            whole = [await page.get(f"/teem/entry?{urlencode({'of': id, 'key': k})}") for k in ("left", "nothing")]
+            return shown["things"][id]["entries"]["left"], whole
+    shown, [(_, text), (status, _)] = asyncio.run(asked())
+    assert shown == {"title": "", "state": "done", "who": ["prover-1"], "ups": [], "lost": 1} and status == 404
+    assert json.loads(text) == {"stated": {"needs": []}, "proofs": "ok" * 50, "tries": [{"of": "left", "state": "failed"}, {"of": "left", "state": "won"}]}
+
+
+@pytest.mark.parametrize(("attrs", "seen"), [
+    ({"words": {"a": "proved", "b": "open"}}, {"a": "done", "b": "queued"}),
+    ({"jobs": [{"id": 1, "state": "running", "after": 0}, {"id": 2, "state": "waiting", "after": 1}]}, {"1": "working", "2": ("queued", "1")}),
+    ({"notes": [{"by": "w-1", "text": "# One\nmore"}, {"by": "w-2", "text": "Two", "reply_to": 1}], "here": ["w-1"]}, {"1": ("", "w-1", "One"), "2": ("", "1", "w-2", "Two")}),
+    ({"mail": [{"to": "w-2", "sender": "w-1", "text": "Mind the gap"}]}, {"1": ("", "w-1", "w-2", "Mind the gap")}),  # first who wrote it
+    ({"drafts": {"w-1": "text", "w-2": "text"}}, {}), ({"notes": [], "here": ["w-1", "w-2"]}, {}),
+    ({"items": [[0.01234567, "w-2", {"$file": "0" * 64, "name": "best.py"}]]}, {"1": ("", "w-2", "0.01235 · best.py")}), ({"n": 3, "x": "text"}, {}), ({"items": ["red", "blue"]}, {"1": ("", "red"), "2": ("", "blue")})])
+def test_what_an_object_holds_is_understood_by_its_form(attrs, seen):
+    got = {k: [e.state, *e.ups, *e.who, *([e.title] if e.title else [])] for k, e in entries(attrs, {"w-1": "idle", "w-2": "idle"}, {}).items()}
+    assert got == {k: [v] if isinstance(v, str) else list(v) for k, v in seen.items()}
+
+
+def test_an_object_can_say_itself_what_is_shown_of_it(tmp_path):
+    class Box(Shared):
+        def __init__(self):
+            self.secret = [1, 2, 3]
+
+        def shown(self):
+            return [{"name": "one", "state": "done"}, {"name": "two", "state": "open", "after": "one"}]
+
+    class Bad(Shared):
+        def shown(self):
+            raise ValueError("no")
+
+    async def flow():
+        with scope(Box(), Bad()):
+            return 1
+    go(flow(), tmp_path)
+    box, bad = sorted(things(Store(tmp_path / "run.db")).values(), key=lambda t: t.kind, reverse=True)
+    assert {k: (e.state, e.ups) for k, e in box.entries.items()} == {"one": ("done", []), "two": ("queued", ["one"])} and bad.entries == {}

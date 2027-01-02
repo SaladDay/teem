@@ -33,6 +33,8 @@ class Rows:
         self.last = {r["thing"]: r["run"] for r in self.store.all("select * from things")}  # shared thing -> the last run before this one in which somebody worked on it
         self.latest: float = self.store.one("select max(max(made, coalesce(ended, 0))) t from calls")["t"] or 0
         self.touched: set[str] = set()  # those on which somebody has worked in this one
+        self.laws: list[list] = self.store.know("rules") or []  # text, is it checked? These two are for who looks at the run
+        self.scopes: dict[str, list] = self.store.know("scopes") or {}  # the one around it, its objects, its rules
         self._made: dict[int, tuple[object, int]] = {}  # parts of results -> the call they came from
         self._texts: dict[str, int] = {}
         self._files: dict[str, int] = {}
@@ -80,6 +82,23 @@ class Rows:
                 out.append(p)
         return out
 
+    def numbers(self, rules: list[Principle]) -> list[int]:
+        "Rules are written down once."
+        if new := [r for r in ([r.text, bool(r.check)] for r in rules) if r not in self.laws]:
+            self.laws += new
+            self.store.meta(rules=self.laws)
+        return [self.laws.index([r.text, bool(r.check)]) for r in rules]
+
+    def where(self, around: "scope | None") -> str:
+        "So are scopes."
+        if not around:
+            return ""
+        now = [self.where(around.up), [s._id for s in around.shared], self.numbers(around.principles)]
+        if self.scopes.get(around.id) != now:
+            self.scopes[around.id] = now
+            self.store.meta(scopes=self.scopes)
+        return around.id
+
     async def call(self, agent: Agent, task: Task, args: tuple, kwargs: dict):
         if (step := now.STEP.get()) and step.hook in ("joined", "left"):
             raise RuntimeError(f"no agents in {step.hook}(): the first runs in the place of one, and the second may run when the flow is over")
@@ -112,6 +131,7 @@ class Rows:
                 raise
         if row["state"] != "open":
             b.after(dict.fromkeys(self.things(row["id"], bool(uses), agent.folder), row["born"]))
+            b.last = frozenset([row["id"]])
         if row["state"] == "done":
             self.remember(value, row["id"])
             return value
@@ -133,6 +153,7 @@ class Rows:
         finally:
             if c.ready:  # whoever was stopped before it knew its task has left nothing behind
                 b.after(dict.fromkeys(self.things(c.id, bool(uses), agent.folder), c.born))
+            b.last = frozenset([c.id])
         self.remember(value, c.id)
         return value
 
@@ -160,6 +181,7 @@ class Rows:
                 prev = self.store.one("select max(id) m from calls where agent=?", name)["m"] if kept else agent._row
                 id = self.store.add("calls", key=key, root=b.root, place=b.path, by=step and step.by, agent=name, prev=prev, task=task.__qualname__,
                                     args=dumps(stored), uses=json.dumps(came_from), taken=self.run.number, made=self.time())
+                self.store.event("inside", name, call=id, scope=self.where(around), rules=self.numbers([rule(p) for p in agent.principles]), after=sorted(b.last))
         else:
             id = row["id"]
             with self.store.together():
@@ -283,8 +305,8 @@ class Rows:
             self.run.turns.put(name, row["id"], "again", f"Your result is no longer accepted, the rules have changed: {why}\nCorrect it and submit again.")
         return self.store.one("select * from calls where id=?", row["id"])
 
-    def trace(self, given: dict) -> list[int]:
-        "Which calls made what goes into this one."
+    def trace(self, given) -> list[int]:
+        "Which calls made this, or what is in it."
         found = set()
         for x in _parts(given):
             if id(x) in self._made:

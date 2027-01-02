@@ -47,7 +47,7 @@ async def main(paths: list[str]) -> list[str]:
     return sum(await gather(*(check(path) for path in paths)), [])
 
 
-print("\n".join(run(main(sys.argv[1:]))))
+print("\n".join(run(main(sys.argv[1:]), folder=".teem/bugs")))
 ```
 
 For another kind of job change the closest example, https://raw.githubusercontent.com/SaladDay/teem/main/examples/NAME:
@@ -60,7 +60,7 @@ For another kind of job change the closest example, https://raw.githubuserconten
 | `review.py` | write, review, revise |
 | `board.py` | talk until all agree |
 
-If something you need is missing here, it is in https://raw.githubusercontent.com/SaladDay/teem/main/README.md. You need not read the source.
+If something you need is missing here, it is in https://raw.githubusercontent.com/SaladDay/teem/main/docs/guide.md. You need not read the source.
 
 - The text of a `@task` is the whole job, word for word. The agent sees it, the values of the parameters, and its own empty folder, nothing of your talk with the user. `File("/absolute/path")` puts a copy there.
 - An agent that fails raises `GaveUp`, and in a `gather` that stops the others. Catch it where the program can do without that answer, as above.
@@ -69,7 +69,7 @@ If something you need is missing here, it is in https://raw.githubusercontent.co
 
 ## Run it
 
-Write the program to `.teem/NAME.py` in the folder of the user, and `*` into `.teem/.gitignore`. Do not call it `teem.py`. If `import teem` fails: `pip install git+https://github.com/SaladDay/teem`, with Python 3.11 or newer. It also needs `opencode` 2.7. If no `model` is set in `opencode.json`, ask the user which one to take: OpenCode would pick one itself, perhaps a free one on its own servers, and send the files there.
+Write the program to `.teem/NAME.py` in the folder of the user, name the `folder` of its run after it, and write `*` into `.teem/.gitignore`. Do not call it `teem.py`. If `import teem` fails: `pip install git+https://github.com/SaladDay/teem`, with Python 3.11 or newer. It also needs `opencode` 2.7. If no `model` is set in `opencode.json`, ask the user which one to take: OpenCode would pick one itself, perhaps a free one on its own servers, and send the files there.
 
 It takes minutes or hours, so start two background commands there: `python .teem/NAME.py ARGUMENTS > .teem/log.txt 2>&1`, and a few seconds later `teem web > .teem/web.txt 2>&1`. If the user wants to close this window meanwhile, put `setsid nohup` before both and `< /dev/null &` behind. The program need not be larger for a long night: a model that fails is asked again, and after a crash the same command goes on. If they fail because your shell has no network, ask the user to let them run outside of its sandbox.
 

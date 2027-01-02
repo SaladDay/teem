@@ -513,7 +513,7 @@ class Turns:
         elif h.kind == "stopped":
             self.over(p, "stopped")
         elif h.kind == "shortened":
-            last = self.store.one("select kind from events where agent=? order by id desc limit 1", p.name)
+            last = self.store.one("select kind from events where agent=? and kind!='spent' order by id desc limit 1", p.name)
             self.store.event("shortened", p.name)
             if p.call and p.call.live and p.call.ready and last["kind"] != "shortened":  # twice in a row: the task itself is too long
                 opening = self.store.one("select text from messages where call=? and kind='opening'", p.call.id)
@@ -522,6 +522,7 @@ class Turns:
         elif h.kind == "usage":
             self.store.db.execute("update agents set tokens=tokens+?, cost=cost+?, model=coalesce(nullif(?, ''), model), heard=? where name=?",
                                   (d["tokens"], d["cost"], d["model"], time.time(), p.name))
+            self.store.event("spent", p.name, tokens=d["tokens"])
         elif h.kind == "retry":
             self.store.event("retry", p.name, note=d)
         elif h.kind == "text":
@@ -644,7 +645,7 @@ class Turns:
         def last(out):
             nonlocal said
             said = None if out is None else show(out, p.folder)
-            self.store.event("tool", p.name, name=name, args=args, result=said)
+            self.store.event("tool", p.name, name=name, args=args, result=said, shared=owner._id)
 
         work = Step(self.store, c.id, owner).do(lambda: fn(**given), last)
         if inspect.isawaitable(work):

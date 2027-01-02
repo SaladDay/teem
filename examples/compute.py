@@ -26,6 +26,7 @@ SCRIPT = 'echo $$ > "$0/pid"; sh "$0/command" > "$0/log" 2>&1; echo $? > "$0/cod
 @dataclass
 class Computation:
     by: str
+    command: str
     folder: str  # its own, inside of that of the agent
     job: str = ""
     state: str = "waiting"  # running, over
@@ -46,8 +47,8 @@ class Compute(Shared):
     def run(self, command: str, minutes: int = 60) -> str:
         "Queue a shell command. It runs in your folder and is ended after so many minutes. What it prints is in run-<number>/log there, also while it runs."
         n = len(self.all) + 1
-        self.all.append(Computation(caller(), str(caller().folder / f"run-{n}")))
-        self.all[-1].job = start(self._work, n, command, minutes)
+        self.all.append(Computation(caller(), command, str(caller().folder / f"run-{n}")))
+        self.all[-1].job = start(self._work, n, minutes)
         return f"This is computation {n}."
 
     @tool
@@ -66,7 +67,7 @@ class Compute(Shared):
             if c.by == who:
                 self._end(c)
 
-    async def _work(self, n: int, command: str, minutes: int) -> str:
+    async def _work(self, n: int, minutes: int) -> str:
         c, before = self.all[n - 1], self.all[:n - 1]
         while c.state == "waiting" and (not (free := self._free()) or any(b.state == "waiting" for b in before)):
             await asyncio.sleep(1)
@@ -75,7 +76,7 @@ class Compute(Shared):
             await asyncio.sleep(0)  # this much is kept, whatever happens from here on
         at = Path(c.folder)
         if c.state == "running" and not (at / "pid").exists() and not _alive(at):
-            _begin(at, command, {"CUDA_VISIBLE_DEVICES": str(c.place)} if self._gpus else {})
+            _begin(at, c.command, {"CUDA_VISIBLE_DEVICES": str(c.place)} if self._gpus else {})
         while not _read(at / "code") and _alive(at) and time.time() < c.until:
             await asyncio.sleep(1)
         code = _read(at / "code") or (f"none, it took longer than {minutes} minutes" if time.time() >= c.until else "none, it was killed")

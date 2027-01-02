@@ -36,6 +36,8 @@ class Branch:
         self.path, self.root, self.starter = path, root, starter
         self.news: dict[str, float] = {}  # shared thing -> when somebody before this line was last done with his work on it
         self._count: dict[str, int] = {}
+        self.last: frozenset[int] = frozenset()  # the calls with which all that came before this line was over. This is for who looks at the run
+        self.base: frozenset[int] = frozenset()  # the same when this branch began
 
     def next(self, what: str) -> str:
         n = self._count[what] = self._count.get(what, -1) + 1
@@ -46,11 +48,17 @@ class Branch:
         frame = getattr(coro, "cr_frame", None)
         b = Branch(self.next(f"{name}:{of_arguments(frame)}" if frame else name), self.root, self.starter)
         b.news.update(self.news)
+        b.last = b.base = self.last
         return b
 
     def after(self, news: dict[str, float]):
         for k, at in news.items():
             self.news[k] = max(at or 0, self.news.get(k, 0))
+
+    def back(self, other: "Branch"):
+        "Another branch is over, and this line waited for it."
+        if other.last != other.base:
+            self.last = self.last - other.base | other.last
 
 
 def of_arguments(frame) -> str:

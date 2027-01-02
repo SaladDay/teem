@@ -23,6 +23,7 @@ from .harness import Harness, HarnessError
 from .jobs import Jobs
 from .rows import Rows
 from .shared import Shared
+from .sketch import sketch
 from .store import Store
 from .tools import ToolServer
 from .turns import Call, Turns
@@ -76,7 +77,7 @@ class Run:
     async def main(self, flow: Coroutine[typing.Any, typing.Any, R]) -> R:
         self.loop, self.thread = asyncio.get_running_loop(), threading.get_ident()
         self._open()
-        self.store.meta(asked={k: _plain(v) for k, v in _given(flow).items()}, result=None)
+        self.store.meta(asked={k: _plain(v) for k, v in _given(flow).items()}, plan=sketch(flow), result=None, last=None)
         self.crash: asyncio.Future = self.loop.create_future()
         self.base = contextvars.copy_context()
         self.server = ToolServer(self.turns.hand)
@@ -95,11 +96,11 @@ class Run:
                 raise self.crash.exception()
             out = t.result()
             state = "done"
-            self.store.meta(result=_plain(out))
+            self.store.meta(result=_plain(out), last=self.rows.trace(out))
             return out
         except BaseException as e:
-            self._reopen_gaveup(e)
-            self.store.meta(error="" if state == "stopped" else _said(e, flow))
+            last = self._reopen_gaveup(e)
+            self.store.meta(error="" if state == "stopped" else _said(e, flow), last=last)
             raise
         finally:
             self.closing = True
@@ -132,6 +133,7 @@ class Run:
         idle = t - (know("stopped") or max(self.store.one("select max(at) from events")[0] or 0, know("started") or t))  # nobody worked then, so it does not count
         self.store.db.execute("update calls set told=told+? where state='open' and told>0", (idle,))
         self.store.meta(state="running", number=self.number, started=t, began=(know("began") or know("started") or t) + idle, stopped=None, error="")
+        self.store.event("begins")
         self.rows, self.turns, self.jobs = Rows(self), Turns(self, self.at_once), Jobs(self)
 
     async def _close(self, state: str):
@@ -153,6 +155,7 @@ class Run:
         if late:
             state = "failed"
             self.store.meta(error=_said(late))
+        self.store.event("ends")
         self.store.meta(state=state, stopped=time.time())
         self.store.close()
         self._lock.close()
@@ -164,18 +167,18 @@ class Run:
         if opening.done() and not opening.cancelled() and not opening.exception():
             await opening.result().close()
 
-    def _reopen_gaveup(self, e: BaseException):
-        "Somebody gave up or a step refused, and nobody caught it: the next run tries again."
+    def _reopen_gaveup(self, e: BaseException) -> list[int]:
+        "Somebody gave up or a step refused, and nobody caught it: the next run tries again. Gives the calls of those who gave up."
+        found = []
         if isinstance(e, BaseExceptionGroup):
-            for x in e.exceptions:
-                self._reopen_gaveup(x)
+            found = [id for x in e.exceptions for id in self._reopen_gaveup(x)]
         elif isinstance(e, GaveUp) and e.row:
+            found = [e.row]
             self.store.set("calls", e.row, state="open", result=None, ended=None, born=0)
             self.turns.put(e.who, e.row, "again", "You gave up on your task. The run has been started again, so something may have changed. Try once more.")
         if step := getattr(e, "_step", 0):
             self.store.set("calls", step, state="replaced")
-        if e.__cause__:
-            self._reopen_gaveup(e.__cause__)
+        return found + (self._reopen_gaveup(e.__cause__) if e.__cause__ else [])
 
     def spawn(self, coro, context: contextvars.Context | None = None) -> asyncio.Task:
         "A task of the engine. If it fails, the run fails."
@@ -252,6 +255,7 @@ class _Task(asyncio.Task):
         finally:
             if self.done() and self.branch and (b := now.BRANCH.get()):
                 b.after(self.branch.news)
+                b.back(self.branch)
 
 
 def _factory(loop, coro, context=None, **kw):
@@ -267,7 +271,7 @@ def _factory(loop, coro, context=None, **kw):
     t = _Task(coro, loop=loop, context=context, **kw)
     if b:  # what follows its end may depend on it. The first callback, so it comes before gather and the like go on
         t.branch = context[now.BRANCH]
-        t.add_done_callback(lambda _: b.after(t.branch.news))
+        t.add_done_callback(lambda _: (b.after(t.branch.news), b.back(t.branch)))
     # Stopped with the run, also when nobody waits for it. But if asyncio is stopped while it starts a process, it waits for that for ever.
     if b and now.run and name != "_connect_pipes":
         now.run.tasks.add(t)

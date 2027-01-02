@@ -9,19 +9,20 @@ import os
 import secrets
 import time
 import zlib
-from dataclasses import asdict
 from pathlib import Path
 
 import aiohttp
 from aiohttp import web
 
 from ..harness import HarnessError
-from ..look import alive, at, person, story
+from ..look import alive, past, person, story, whole
 from ..store import Store
+from ..things import things
 
 HOP = {"connection", "keep-alive", "transfer-encoding", "te", "upgrade", "host", "content-length", "cookie", "authorization", "origin", "referer"}
 PICTURES = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".gif": "gif", ".webp": "webp"}  # nothing in them can run
 STORY = 400  # so many of the last things an agent did go to the page
+PERSON = ("name", "kind", "state", "note", "doing", "since", "last", "tokens", "cost", "starter")  # the rest is said of its tasks
 
 
 class Web:
@@ -35,6 +36,7 @@ class Web:
         app = web.Application(middlewares=[self.guard], client_max_size=1 << 28)
         app.router.add_get("/", self.page)
         app.router.add_get("/teem/run", self.run)
+        app.router.add_get("/teem/entry", self.entry)
         app.router.add_get("/teem/agent/{name}", self.agent)
         app.router.add_get("/teem/enter/{name}", self.enter)
         app.router.add_get("/teem/file/{sha:[0-9a-f]{64}}/{name}", self.file)
@@ -75,29 +77,47 @@ class Web:
         return web.FileResponse(Path(__file__).with_name("index.html"), headers={"cache-control": "no-cache"})
 
     async def run(self, req: web.Request):
-        "How things stand, then whatever changes."
+        "How things stand and what has happened, then whatever changes and happens."
         r = web.StreamResponse(headers={"content-type": "text/event-stream", "cache-control": "no-cache"})
         await r.prepare(req)
-        last, version = {}, None
+        last, version, known = {}, None, None
         while True:
             with contextlib.suppress(FileNotFoundError):
                 if (inode := (self.folder / "run.db").stat().st_ino) != self.inode:  # deleted, and run again
-                    self.store, self.inode = Store(self.folder / "run.db"), inode
+                    self.store, self.inode, known = Store(self.folder / "run.db"), inode, None
             seen = self.inode, self.store.one("pragma data_version")[0], alive(self.folder)
             if seen != version:
-                version, new = seen, self.look()
-                news = plain({k: new.get(k) for k in {**last, **new} if last.get(k) != new.get(k)})  # null: no longer a part of the run
-                await r.write(f"id: {time.time()}\ndata: {news}\n\n".encode())  # the time here: the browser may be on another computer
-                last = new
+                version, new, news = seen, self.look(), {}
+                for part in new:  # null: no longer a part of the run
+                    was, is_ = last.get(part, {}), new[part]
+                    if changed := {k: is_.get(k) for k in {**was, **is_} if was.get(k) != is_.get(k)}:
+                        news[part] = changed
+                if news:
+                    await r.write(f"id: {time.time()}\ndata: {plain(news)}\n\n".encode())  # the time here: the browser may be on another computer
+                last, anew = new, [] if known else [[0, "anew"]]
+                rows, known = past(self.store, known or (0, 0, 0))
+                if anew or rows:
+                    await r.write(f"event: past\ndata: {plain(anew + rows)}\n\n".encode())
             await asyncio.sleep(1)
 
-    def look(self) -> dict:
-        run = asdict(at(self.store))
-        return {a["name"]: a for a in run.pop("agents")} | {"": {**run, "folder": self.folder.resolve().name}}
+    def look(self) -> dict[str, dict]:
+        with self.store.together():
+            (seen, graph), shared = whole(self.store), things(self.store)
+        run, (tasks, scopes) = vars(seen), ({id: vars(x) for id, x in part.items()} for part in (graph.tasks, graph.scopes))
+        people = {a.name: {k: getattr(a, k) for k in PERSON} for a in run.pop("agents")}
+        boxes = {id: {**vars(t), "entries": {k: {n: v for n, v in vars(e).items() if n != "said"} for k, e in t.entries.items()}} for id, t in shared.items()}
+        return {"run": {**run, "folder": self.folder.resolve().name, "last": graph.last}, "agents": people, "things": boxes, "tasks": tasks, "scopes": scopes, "sets": graph.sets}
+
+    async def entry(self, req: web.Request):
+        "All that a shared object says about one of its entries."
+        thing = things(self.store, req.query.get("of", "-"), cut=20_000).get(req.query.get("of", ""))
+        if not thing or req.query.get("key") not in thing.entries:
+            raise web.HTTPNotFound
+        return web.Response(content_type="application/json", text=plain(thing.entries[req.query["key"]].said))
 
     async def agent(self, req: web.Request):
         a = self.known(req)
-        calls = [{"task": c["task"], "state": c["state"], "args": json.loads(c["args"]), "result": json.loads(c["result"] or "null")}
+        calls = [{"id": c["id"], "task": c["task"], "state": c["state"], "args": json.loads(c["args"]), "result": json.loads(c["result"] or "null")}
                  for c in self.store.all("select * from calls where agent=? and state!='replaced' order by id", a["name"])]
         steps = story(self.store, a["name"], STORY + 1)
         return web.Response(content_type="application/json", text=plain({
