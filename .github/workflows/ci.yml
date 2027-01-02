@@ -77,4 +77,4 @@ jobs:
       - run: rm -r teem
       - run: >-
           uv run --isolated --no-project --with dist/*.whl --with pytest --with pytest-asyncio
-          pytest tests/test_examples.py tests/test_look.py tests/test_tasks.py tests/test_repo.py
+          pytest tests/test_examples.py tests/test_look.py tests/test_hire.py tests/test_repo.py
