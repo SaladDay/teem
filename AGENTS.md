@@ -1,7 +1,7 @@
 # For coding agents
 
 Teem is a small library for multi-agent programs in plain Python: about 5,000 lines and a page, three dependencies. People compose its operations into
-their own ways of working. Read README.md and docs/guide.md for what users see and DESIGN.md for how it works inside before you change anything in `teem/`.
+their own ways of working. Read README.md and docs/guide.md for what users see, docs/principles.md for what belongs in here, and DESIGN.md for how it works inside before you change anything in `teem/`.
 
 ```bash
 uv sync

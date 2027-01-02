@@ -2,7 +2,7 @@
 
 用普通的 Python 写多智能体程序。每个智能体都是一个完整的 [OpenCode](https://opencode.ai) 会话，在自己的目录里干活，能用 shell，能上网搜索，也能用你配好的模型、skill 和 MCP 服务。你可以进去和它说话，也可以打断它。
 
-[English](README.md) · [手册](docs/guide.zh.md) · [例子](examples) · [内部怎么工作](DESIGN.md)
+[English](README.md) · [手册](docs/guide.zh.md) · [例子](examples) · [设计原则](docs/principles.zh.md) · [内部怎么工作](DESIGN.md)
 
 ![浏览器里的一次运行](docs/page.png)
 

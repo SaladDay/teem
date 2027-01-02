@@ -2,7 +2,7 @@
 
 Write multi-agent programs in plain Python. Every agent is a full [OpenCode](https://opencode.ai) session in a folder of its own, with a shell, web search, your models, skills and MCP servers. You can walk in and talk to it, or interrupt it.
 
-[中文](README.zh.md) · [Guide](docs/guide.md) · [Examples](examples) · [How it works inside](DESIGN.md)
+[中文](README.zh.md) · [Guide](docs/guide.md) · [Examples](examples) · [Design principles](docs/principles.md) · [How it works inside](DESIGN.md)
 
 ![A run in the browser](docs/page.png)
 
